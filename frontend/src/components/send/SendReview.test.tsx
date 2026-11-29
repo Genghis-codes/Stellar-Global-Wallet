@@ -52,4 +52,30 @@ describe("SendReview", () => {
     expect(screen.getByRole("button", { name: "Back" })).toBeDisabled();
     expect(props.onBack).not.toHaveBeenCalled();
   });
+
+  it("counts down and asks for a rebuild once the transaction expires", async () => {
+    const onRebuild = vi.fn();
+    const { unmount } = render(
+      <SendReview
+        recipient={{ kind: "account", destination: G, accountId: G }}
+        amount="1"
+        assetCode="XLM"
+        feeXlm="0.00001"
+        warnings={[]}
+        blocking={false}
+        expiresAt={new Date(Date.now() + 90_000).toISOString()}
+        onConfirm={() => {}}
+        onBack={() => {}}
+        onRebuild={onRebuild}
+      />,
+    );
+    expect(screen.getByText(/^1:(29|30)$/)).toBeInTheDocument();
+    unmount();
+
+    setup({ expiresAt: new Date(Date.now() - 1000).toISOString(), onRebuild });
+    expect(screen.getByRole("alert")).toHaveTextContent(/expired before it was signed/);
+    expect(screen.queryByRole("button", { name: "Sign and send" })).not.toBeInTheDocument();
+    await userEvent.click(screen.getByRole("button", { name: "Rebuild" }));
+    expect(onRebuild).toHaveBeenCalled();
+  });
 });

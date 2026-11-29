@@ -5,6 +5,7 @@ import { AddressDisplay } from "@/components/ui/AddressDisplay";
 import { AmountDisplay } from "@/components/ui/AmountDisplay";
 import { Badge } from "@/components/ui/Badge";
 import { Button } from "@/components/ui/Button";
+import { useCountdown } from "@/hooks/useCountdown";
 import { Card, CardBody, CardFooter, CardHeader } from "@/components/ui/Card";
 import type { SendPrecheckWarning } from "@/lib/api/endpoints/wallet";
 import { PrecheckWarnings } from "./PrecheckWarnings";
@@ -25,6 +26,9 @@ export interface SendReviewProps {
   /** ISO time the built transaction expires. */
   expiresAt?: string | null;
   signing?: boolean;
+  /** Build a fresh transaction once this one has expired. */
+  onRebuild?: () => void;
+  rebuilding?: boolean;
   onConfirm: () => void;
   onBack: () => void;
 }
@@ -36,6 +40,11 @@ function Row({ label, children }: { label: string; children: ReactNode }) {
       <dd className="text-right text-sm text-fg">{children}</dd>
     </div>
   );
+}
+
+function formatRemaining(ms: number): string {
+  const seconds = Math.max(0, Math.ceil(ms / 1000));
+  return `${Math.floor(seconds / 60)}:${String(seconds % 60).padStart(2, "0")}`;
 }
 
 /** Review step: everything the user is about to sign, plus precheck warnings. */
@@ -51,9 +60,13 @@ export function SendReview({
   blocking,
   expiresAt,
   signing,
+  onRebuild,
+  rebuilding,
   onConfirm,
   onBack,
 }: SendReviewProps) {
+  const remaining = useCountdown(expiresAt);
+  const expired = Boolean(expiresAt) && remaining <= 0 && !signing;
   return (
     <Card>
       <CardHeader title="Review payment" description="Check the details. Your wallet will ask you to approve." />
@@ -75,17 +88,28 @@ export function SendReview({
           <Row label="Network fee">
             {feeXlm} XLM{feeBump && <span className="block text-xs text-fg-muted">Fee bump: two wallet approvals</span>}
           </Row>
-          {expiresAt && <Row label="Valid until">{new Date(expiresAt).toLocaleTimeString()}</Row>}
+          {expiresAt && !expired && <Row label="Valid for">{formatRemaining(remaining)}</Row>}
         </dl>
         <PrecheckWarnings warnings={warnings} />
+        {expired && (
+          <p role="alert" className="rounded-lg bg-warning-soft p-3 text-sm text-warning">
+            This transaction expired before it was signed. Rebuild it to get a fresh one.
+          </p>
+        )}
       </CardBody>
       <CardFooter className="justify-end">
         <Button variant="ghost" onClick={onBack} disabled={signing}>
           Back
         </Button>
-        <Button onClick={onConfirm} loading={signing} disabled={blocking}>
-          {signing ? "Waiting for wallet…" : "Sign and send"}
-        </Button>
+        {expired && onRebuild ? (
+          <Button onClick={onRebuild} loading={rebuilding}>
+            Rebuild
+          </Button>
+        ) : (
+          <Button onClick={onConfirm} loading={signing} disabled={blocking || expired}>
+            {signing ? "Waiting for wallet…" : "Sign and send"}
+          </Button>
+        )}
       </CardFooter>
     </Card>
   );
