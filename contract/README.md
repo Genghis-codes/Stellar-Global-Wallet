@@ -85,7 +85,7 @@ for running the full hermetic contract + backend + SDK E2E suite (#232), and
 
 ```rust
 // Admin
-initialize(env, admin)
+__constructor(env, admin)   // runs once at deploy: `stellar contract deploy ... -- --admin <G...>`
 admin(env) -> Address
 transfer_admin(env, current, new_admin)
 

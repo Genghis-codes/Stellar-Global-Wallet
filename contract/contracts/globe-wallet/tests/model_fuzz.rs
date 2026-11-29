@@ -350,10 +350,9 @@ impl Harness {
         let env = Env::default();
         env.mock_all_auths();
         env.budget().reset_unlimited();
-        let id = env.register_contract(None, GlobeWallet);
-        let client = GlobeWalletClient::new(&env, &id);
         let actors: std::vec::Vec<Address> = (0..ACTORS).map(|_| Address::generate(&env)).collect();
-        client.initialize(&actors[0]);
+        let id = env.register(GlobeWallet, (&actors[0],));
+        let client = GlobeWalletClient::new(&env, &id);
         let xlm = String::from_str(&env, "XLM");
         // `extend_user_ttl` walks the allowlisted tokens, so the token the
         // limits are kept on must be a real, allowlisted SAC for the keeper

@@ -632,18 +632,23 @@ impl GlobeWallet {
     /// so no entry can slip past its threshold between keeper runs.
     pub const KEEPER_INTERVAL_LEDGERS: u32 = LEDGERS_PER_DAY;
 
-    /// Initialize the contract with an admin address.
+    /// Bind the admin at deploy time (issue #262).
     ///
-    /// # Errors
-    /// * [`WalletError::AlreadyInitialized`]
-    pub fn initialize(env: Env, admin: Address) -> Result<(), WalletError> {
-        if env.storage().instance().has(&DataKey::Admin) {
-            return Err(WalletError::AlreadyInitialized);
-        }
+    /// Soroban runs `__constructor` exactly once, inside the same transaction
+    /// that creates the contract, so — unlike the old `initialize` entry
+    /// point, which anyone could call first on a freshly deployed instance —
+    /// there is no window in which a third party can claim the admin role.
+    ///
+    /// A fresh deployment has no v1 (instance-stored guardian) state, so it
+    /// starts directly on [`STORAGE_LAYOUT_VERSION`]; instances upgraded from
+    /// older code keep migrating lazily (see `migrate_storage_layout`).
+    pub fn __constructor(env: Env, admin: Address) {
         Self::bump_instance_ttl(&env);
         env.storage().instance().set(&DataKey::Admin, &admin);
+        env.storage()
+            .instance()
+            .set(&DataKey::StorageLayout, &STORAGE_LAYOUT_VERSION);
         emit_event(&env, "initialized", admin);
-        Ok(())
     }
 
     /// Return current admin.
@@ -2968,10 +2973,9 @@ mod tests {
     fn setup() -> (Env, Address, Address, GlobeWalletClient<'static>) {
         let env = Env::default();
         env.mock_all_auths();
-        let id = env.register_contract(None, GlobeWallet);
-        let client = GlobeWalletClient::new(&env, &id);
         let admin = Address::generate(&env);
-        client.initialize(&admin);
+        let id = env.register(GlobeWallet, (&admin,));
+        let client = GlobeWalletClient::new(&env, &id);
         (env, id, admin, client)
     }
 
@@ -2990,18 +2994,9 @@ mod tests {
     }
 
     #[test]
-    fn test_initialize() {
+    fn test_constructor_sets_admin() {
         let (_env, _cid, admin, client) = setup();
         assert_eq!(client.admin(), admin);
-    }
-
-    #[test]
-    fn test_initialize_twice_fails() {
-        let (_env, _cid, admin, client) = setup();
-        assert_eq!(
-            client.try_initialize(&admin),
-            Err(Ok(WalletError::AlreadyInitialized))
-        );
     }
 
     #[test]
@@ -3505,17 +3500,56 @@ mod tests {
         );
     }
 
+    /// A fresh deploy (constructor on empty storage) is fully usable: every
+    /// view answers from empty state, and every migration / upgrade helper is
+    /// a no-op rather than an error.
     #[test]
-    fn test_require_admin_not_initialized() {
-        let env = Env::default();
-        env.mock_all_auths();
-        let id = env.register_contract(None, GlobeWallet);
-        let client = GlobeWalletClient::new(&env, &id);
-        let caller = Address::generate(&env);
-        assert_eq!(
-            client.try_transfer_admin(&caller, &caller),
-            Err(Ok(WalletError::NotInitialized))
-        );
+    fn test_fresh_deploy_on_empty_state() {
+        let (env, _cid, admin, client) = setup();
+        let user = Address::generate(&env);
+        let token = Address::generate(&env);
+        assert_eq!(client.admin(), admin);
+        assert_eq!(client.pending_admin(), None);
+        assert_eq!(client.pending_upgrade(), None);
+        assert_eq!(client.storage_layout(), STORAGE_LAYOUT_VERSION);
+        assert!(client.guardians().is_empty());
+        assert_eq!(client.recovery_config(), None);
+        assert_eq!(client.recovery_proposal(), None);
+        assert_eq!(client.pending_guardian_change(), None);
+        assert!(client.get_assets(&user).is_empty());
+        assert_eq!(client.get_spend_limit(&user, &token), 0);
+        assert_eq!(client.get_spent_today(&user, &token), 0);
+        assert_eq!(client.pending_spend_limit(&user, &token), None);
+        assert!(!client.is_limit_archived(&user, &token));
+        assert!(client.get_allowed_tokens().is_empty());
+        assert_eq!(client.get_token_wrapper(), None);
+        assert!(!client.is_paused());
+        assert!(!client.is_send_paused());
+        assert_eq!(client.pauser(), None);
+
+        // Upgrade / migration helpers: nothing to do on a fresh deploy.
+        assert!(!client.migrate_storage_layout(&admin));
+        assert_eq!(client.migrate_user_assets(&admin, &user), 0);
+        assert!(!client.migrate_spend_limit(&admin, &user, &String::from_str(&env, "XLM"), &token));
+        assert_eq!(client.extend_user_ttl(&user), 0);
+
+        // And the first real writes work.
+        let g = Address::generate(&env);
+        client.add_guardian(&admin, &g);
+        assert_eq!(client.guardians().len(), 1);
+        client.set_spend_limit(&user, &token, &100);
+        client.record_spend(&user, &token, &40);
+        assert_eq!(client.get_spent_today(&user, &token), 40);
+    }
+
+    /// The fresh deploy starts on the v2 layout, so its first guardian write
+    /// must not run (or announce) a v1 -> v2 migration.
+    #[test]
+    fn test_fresh_deploy_does_not_migrate_layout() {
+        let (env, _cid, admin, client) = setup();
+        client.add_guardian(&admin, &Address::generate(&env));
+        assert!(find_event(&env, "storage_migrated").is_none());
+        assert!(find_event(&env, "guardian_added").is_some());
     }
 
     #[test]
@@ -3716,10 +3750,9 @@ mod tests {
         // satisfied first — the three invariants this test exists to cover.
         let env = Env::default();
         env.mock_all_auths();
-        let id = env.register_contract(None, GlobeWallet);
-        let client = GlobeWalletClient::new(&env, &id);
         let admin = Address::generate(&env);
-        client.initialize(&admin);
+        let id = env.register(GlobeWallet, (&admin,));
+        let client = GlobeWalletClient::new(&env, &id);
 
         let user = Address::generate(&env);
         client.add_asset(&user, &xlm(&env));
@@ -3737,10 +3770,9 @@ mod tests {
     fn test_propose_upgrade_requires_admin() {
         let env = Env::default();
         env.mock_all_auths();
-        let id = env.register_contract(None, GlobeWallet);
-        let client = GlobeWalletClient::new(&env, &id);
         let admin = Address::generate(&env);
-        client.initialize(&admin);
+        let id = env.register(GlobeWallet, (&admin,));
+        let client = GlobeWalletClient::new(&env, &id);
 
         let non_admin = Address::generate(&env);
         let placeholder_hash = BytesN::from_array(&env, &[0u8; 32]); // no real WASM upload needed
@@ -3762,10 +3794,9 @@ mod tests {
         // sufficient and no real uploaded WASM blob is required.
         let env = Env::default();
         env.mock_all_auths();
-        let id = env.register_contract(None, GlobeWallet);
-        let client = GlobeWalletClient::new(&env, &id);
         let admin = Address::generate(&env);
-        client.initialize(&admin);
+        let id = env.register(GlobeWallet, (&admin,));
+        let client = GlobeWalletClient::new(&env, &id);
 
         let wasm_hash = BytesN::from_array(&env, &[7u8; 32]);
         client.propose_upgrade(&admin, &wasm_hash, &GlobeWallet::MIN_UPGRADE_DELAY_LEDGERS);
@@ -3791,10 +3822,9 @@ mod tests {
     fn test_upgrade_rejects_hash_mismatch() {
         let env = Env::default();
         env.mock_all_auths();
-        let id = env.register_contract(None, GlobeWallet);
-        let client = GlobeWalletClient::new(&env, &id);
         let admin = Address::generate(&env);
-        client.initialize(&admin);
+        let id = env.register(GlobeWallet, (&admin,));
+        let client = GlobeWalletClient::new(&env, &id);
 
         let wasm_hash = BytesN::from_array(&env, &[9u8; 32]);
         let other_hash = BytesN::from_array(&env, &[10u8; 32]);
@@ -3814,10 +3844,9 @@ mod tests {
         // quickly and any errors surface after the timelock (not before it).
         let env = Env::default();
         env.mock_all_auths();
-        let id = env.register_contract(None, GlobeWallet);
-        let client = GlobeWalletClient::new(&env, &id);
         let admin = Address::generate(&env);
-        client.initialize(&admin);
+        let id = env.register(GlobeWallet, (&admin,));
+        let client = GlobeWalletClient::new(&env, &id);
 
         // Use a fabricated hash that was never uploaded via upload_contract_wasm
         let never_uploaded_hash = BytesN::from_array(&env, &[42u8; 32]);
@@ -3856,10 +3885,9 @@ mod tests {
         // verify that execute_upgrade returns a typed error instead.
         let env = Env::default();
         env.mock_all_auths();
-        let id = env.register_contract(None, GlobeWallet);
-        let client = GlobeWalletClient::new(&env, &id);
         let admin = Address::generate(&env);
-        client.initialize(&admin);
+        let id = env.register(GlobeWallet, (&admin,));
+        let client = GlobeWalletClient::new(&env, &id);
 
         let never_uploaded_hash = BytesN::from_array(&env, &[42u8; 32]);
         client.propose_upgrade(
@@ -3880,10 +3908,9 @@ mod tests {
     fn test_pending_upgrade_query_lifecycle() {
         let env = Env::default();
         env.mock_all_auths();
-        let id = env.register_contract(None, GlobeWallet);
-        let client = GlobeWalletClient::new(&env, &id);
         let admin = Address::generate(&env);
-        client.initialize(&admin);
+        let id = env.register(GlobeWallet, (&admin,));
+        let client = GlobeWalletClient::new(&env, &id);
 
         assert_eq!(client.pending_upgrade(), None);
 
@@ -4243,10 +4270,9 @@ mod tests {
     fn test_upgrade_propose_double_fails() {
         let env = Env::default();
         env.mock_all_auths();
-        let id = env.register_contract(None, GlobeWallet);
-        let client = GlobeWalletClient::new(&env, &id);
         let admin = Address::generate(&env);
-        client.initialize(&admin);
+        let id = env.register(GlobeWallet, (&admin,));
+        let client = GlobeWalletClient::new(&env, &id);
 
         let wasm_hash = BytesN::from_array(&env, &[11u8; 32]);
         client.propose_upgrade(&admin, &wasm_hash, &GlobeWallet::MIN_UPGRADE_DELAY_LEDGERS);
@@ -5865,9 +5891,13 @@ mod tests {
         let g = Address::generate(&env);
         let mut legacy: Vec<Address> = Vec::new(&env);
         legacy.push_back(g);
+        // Simulate an instance upgraded from v1 code: no layout marker,
+        // guardians in instance storage.
         env.as_contract(&cid, || {
+            env.storage().instance().remove(&DataKey::StorageLayout);
             env.storage().instance().set(&DataKey::Guardians, &legacy);
         });
+        assert_eq!(client.storage_layout(), 1);
         assert!(client.migrate_storage_layout(&admin));
         assert_versioned_events(&env, "storage_migrated");
         assert_eq!(client.storage_layout(), STORAGE_LAYOUT_VERSION);

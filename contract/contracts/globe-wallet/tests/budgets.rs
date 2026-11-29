@@ -56,13 +56,14 @@ impl<'a> Recorder<'a> {
     }
 }
 
-fn register_wallet(env: &Env) -> Address {
+/// Deploys globe-wallet with `admin` bound by its constructor (#262).
+fn register_wallet(env: &Env, admin: &Address) -> Address {
     match std::env::var("GLOBE_WALLET_WASM") {
         Ok(path) => {
             let wasm = std::fs::read(&path).expect("read GLOBE_WALLET_WASM");
-            env.register_contract_wasm(None, wasm.as_slice())
+            env.register(wasm.as_slice(), (admin,))
         }
-        Err(_) => env.register_contract(None, GlobeWallet),
+        Err(_) => env.register(GlobeWallet, (admin,)),
     }
 }
 
@@ -81,13 +82,13 @@ fn register_wrapper(env: &Env) -> Address {
 fn measure_all() -> BTreeMap<std::string::String, Cost> {
     let env = Env::default();
     env.mock_all_auths_allowing_non_root_auth();
-    let wallet_id = register_wallet(&env);
+    let admin = Address::generate(&env);
+    let wallet_id = register_wallet(&env, &admin);
     let w = GlobeWalletClient::new(&env, &wallet_id);
     let wrapper_id = register_wrapper(&env);
     let tw = TokenWrapperClient::new(&env, &wrapper_id);
     let mut r = Recorder { env: &env, results: BTreeMap::new() };
 
-    let admin = Address::generate(&env);
     let user = Address::generate(&env);
     let g: std::vec::Vec<Address> = (0..4).map(|_| Address::generate(&env)).collect();
     let new_admin = Address::generate(&env);
@@ -95,7 +96,6 @@ fn measure_all() -> BTreeMap<std::string::String, Cost> {
     let usdc = String::from_str(&env, "USDC");
 
     // ── admin ──
-    r.measure("globe_wallet.initialize", || w.initialize(&admin));
     r.measure("globe_wallet.admin", || w.admin());
     r.measure("globe_wallet.propose_admin", || w.propose_admin(&admin, &new_admin));
     r.measure("globe_wallet.pending_admin", || w.pending_admin());
@@ -338,7 +338,7 @@ fn all_entry_points_are_budgeted() {
     let measured = measure_all();
     let expected_missing = ["globe_wallet.execute_upgrade"]; // covered by upgrade_compat.rs
     let spec = [
-        "initialize", "admin", "pending_admin", "transfer_admin", "propose_admin", "accept_admin",
+        "admin", "pending_admin", "transfer_admin", "propose_admin", "accept_admin",
         "cancel_admin_transfer", "propose_upgrade", "execute_upgrade", "pending_upgrade",
         "add_guardian", "remove_guardian", "guardians", "set_recovery_config", "recovery_config",
         "initiate_recovery", "approve_recovery", "revoke_recovery_approval", "execute_recovery",

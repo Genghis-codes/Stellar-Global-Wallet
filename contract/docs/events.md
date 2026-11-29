@@ -10,7 +10,7 @@ Every state mutation in `GlobeWallet` emits at least one event with sufficient c
 
 | Entrypoint / Mutator | Emitted Event Symbol | Topics | Data Payload | Description & Context |
 |---|---|---|---|---|
-| `initialize(admin)` | `"initialized"` | `("initialized",)` | `admin: Address` | Contract initialized with initial admin. |
+| `__constructor(admin)` | `"initialized"` | `("initialized",)` | `admin: Address` | Admin bound at deploy time (#262). |
 | `propose_admin(current, candidate)` | `"admin_proposed"` | `("admin_proposed",)` | `(current: Address, candidate: Address)` | First step of admin rotation: admin proposes candidate. |
 | `accept_admin(candidate)` | `"admin_transferred"` | `("admin_transferred",)` | `(old_admin: Address, new_admin: Address)` | Second step of admin rotation: candidate accepts admin. |
 | `cancel_admin_transfer(current)` | `"admin_transfer_cancelled"` | `("admin_transfer_cancelled",)` | `current: Address` | Current admin cancels pending admin proposal. |
