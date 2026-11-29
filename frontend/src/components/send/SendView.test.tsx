@@ -1,3 +1,4 @@
+import { Account, MuxedAccount } from "@stellar/stellar-sdk";
 import { screen, waitFor } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
@@ -12,6 +13,7 @@ vi.setConfig({ testTimeout: 20_000 });
 
 const G = "GBRPYHIL2CI3FNQ4BXLFMNDLFJUNPU2HY3ZMFSHONUCEOASW7QC7OX2H";
 const DEST = "GCEZWKCA5VLDNRLN3RPRJMRZOX3Z6G5CHCGSNFHEYVXM3XOJMDS674JZ";
+const MUXED = new MuxedAccount(new Account(DEST, "0"), "42").accountId();
 const signTransaction = vi.fn();
 
 vi.mock("@/hooks/useAuth", () => ({ useAuth: () => ({ account: G, wallet: { signTransaction } }) }));
@@ -60,11 +62,11 @@ afterEach(() => {
   signTransaction.mockReset();
 });
 
-async function fillForm(amount = "10") {
+async function fillForm(amount = "10", to = DEST) {
   renderWithProviders(<SendView />);
   // Paste the long address: typing 56 characters one by one is slow on busy CI machines.
   await userEvent.click(await screen.findByLabelText("Recipient"));
-  await userEvent.paste(DEST);
+  await userEvent.paste(to);
   await userEvent.type(screen.getByLabelText("Amount"), amount);
   await userEvent.type(screen.getByLabelText("Memo (optional)"), "rent");
 }
@@ -157,5 +159,36 @@ describe("SendView", () => {
     await userEvent.click(screen.getByRole("button", { name: "Let GlobeWallet pay the fee" }));
     expect(sponsor).toHaveBeenCalledWith(G, "SIGNED");
     expect(await screen.findByText("Payment sent")).toBeInTheDocument();
+  });
+
+  it("pays a muxed address while prechecking its base account", async () => {
+    vi.spyOn(api.resolve, "resolve").mockResolvedValue({ type: "muxed", accountId: DEST, muxedId: "42", muxedAddress: MUXED });
+    const precheck = vi
+      .spyOn(api.wallet, "precheck")
+      .mockResolvedValue({ warnings: [], blocking: false, operationType: "payment", spendable: "99" });
+    const buildSend = vi.spyOn(api.wallet, "buildSend").mockResolvedValue(build);
+
+    await fillForm("10", MUXED);
+    expect(await screen.findByText("Muxed address for sub-account 42.", undefined, { timeout: 10_000 })).toBeInTheDocument();
+    await userEvent.click(screen.getByRole("button", { name: "Review" }));
+
+    await screen.findByText("Review payment", undefined, { timeout: 10_000 });
+    expect(precheck).toHaveBeenCalledWith(expect.objectContaining({ destinationPublicKey: DEST }));
+    expect(buildSend).toHaveBeenCalledWith(expect.objectContaining({ destinationPublicKey: MUXED }));
+  });
+
+  it("refuses federation records that need an id memo", async () => {
+    vi.spyOn(api.resolve, "resolve").mockResolvedValue({ type: "federation", accountId: DEST, memo: "123", memoType: "id" });
+    const precheck = vi.spyOn(api.wallet, "precheck");
+
+    renderWithProviders(<SendView />);
+    await userEvent.click(await screen.findByLabelText("Recipient"));
+    await userEvent.paste("exchange*example.com");
+    await userEvent.type(screen.getByLabelText("Amount"), "5");
+    await screen.findByText(/Resolves to/, undefined, { timeout: 10_000 });
+    await userEvent.click(screen.getByRole("button", { name: "Review" }));
+
+    expect(screen.getByText(/asks for a memo ID \(123\)/)).toBeInTheDocument();
+    expect(precheck).not.toHaveBeenCalled();
   });
 });
