@@ -9,7 +9,7 @@ import { Button } from "@/components/ui/Button";
 import { Card, CardBody, CardFooter, CardHeader } from "@/components/ui/Card";
 import { EmptyState } from "@/components/ui/EmptyState";
 import { Skeleton } from "@/components/ui/Skeleton";
-import { useCurrentAccount } from "@/hooks/useAccount";
+import { useAccountReserves, useCurrentAccount } from "@/hooks/useAccount";
 import { api } from "@/lib/api";
 import { describeError } from "@/lib/api/errors";
 import type { Sep7PayFields } from "@/lib/api/endpoints/wallet";
@@ -30,6 +30,7 @@ export function sendHrefFor(fields: Sep7PayFields): string {
 /** /pay?uri=web+stellar:pay?… — show a payment request and hand it to the send flow. */
 export function PayRequestView({ uri }: { uri: string | null }) {
   const account = useCurrentAccount();
+  const reserves = useAccountReserves(account);
   const parsed = useQuery({
     queryKey: queryKeys.wallet.paymentRequest(uri ?? ""),
     queryFn: () => api.wallet.parsePaymentRequest(account, uri!),
@@ -67,7 +68,13 @@ export function PayRequestView({ uri }: { uri: string | null }) {
   const { fields, warnings } = parsed.data;
   const memoType = fields.memo ? memoTypeFromSep7(fields.memo_type) : null;
   const unsupportedMemo = memoType !== null && memoType !== "text";
-  const blocked = warnings.length > 0 || unsupportedMemo;
+  const issued = fields.asset_code && fields.asset_code !== "XLM" && fields.asset_issuer ? fields.asset_issuer : null;
+  // Only an issued asset can be missing: everyone holds XLM.
+  const missingTrustline =
+    issued !== null &&
+    reserves.data !== undefined &&
+    !reserves.data.balances.some((line) => line.asset_code === fields.asset_code && line.asset_issuer === issued);
+  const blocked = warnings.length > 0 || unsupportedMemo || missingTrustline;
 
   return (
     <div className="mx-auto w-full max-w-xl">
@@ -97,6 +104,15 @@ export function PayRequestView({ uri }: { uri: string | null }) {
                 <li key={warning}>{warning}</li>
               ))}
             </ul>
+          )}
+          {missingTrustline && (
+            <p role="alert" className="rounded-lg bg-warning-soft p-3 text-warning">
+              You don&apos;t hold {fields.asset_code} yet.{" "}
+              <Link href={`/assets/${fields.asset_code}/${issued}`} className="font-medium underline">
+                Add {fields.asset_code}
+              </Link>{" "}
+              to your wallet first, then open this request again.
+            </p>
           )}
           {unsupportedMemo && (
             <p role="alert" className="rounded-lg bg-warning-soft p-3 text-warning">
