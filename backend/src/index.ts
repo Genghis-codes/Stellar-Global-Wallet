@@ -1,7 +1,9 @@
 import "dotenv/config";
 import { config } from "./config";
 import { createApp } from "./app";
-import { ensureAuditTable, pool } from "./db";
+import { ensureAuditTable, pool, rawPool } from "./db";
+import { PgTransactionStore } from "./services/transactionStatus";
+import { SubmissionTracker } from "./services/submissionTracker";
 import { initKeys } from "./utils/jwtKeys";
 import { BuiltTransactionRegistry, PgBuiltTransactionStore } from "./services/builtTransactions";
 import { StellarService } from "./services/stellar";
@@ -50,7 +52,11 @@ async function main() {
   // #194 — /wallet/submit only relays envelopes built by this API.
   const builtTxs = new BuiltTransactionRegistry(new PgBuiltTransactionStore(pool), config.NETWORK_PASSPHRASE);
   const stellar = new StellarService(lock, builtTxs);
-  const app = createApp(stellar);
+  // Track every relayed envelope for /transactions/status/:hash.
+  const txStore = new PgTransactionStore(rawPool);
+  const submissionTracker = new SubmissionTracker(txStore, (hash) => stellar.lookupTransactionOutcome(hash));
+  stellar.setSubmissionTracker(submissionTracker);
+  const app = createApp(stellar, undefined, undefined, { txStore });
 
   await ensureAuditTable();
   // #199 — load (or generate on first boot) asymmetric JWT signing keys.
@@ -100,6 +106,7 @@ async function main() {
         stopActivityFeedIndexer();
         stopTtlKeeper();
         stopUpgradeWatcher();
+        submissionTracker.stop();
       },
       onDrainComplete: async () => {
         try {

@@ -35,6 +35,8 @@ import { GlobeWalletContract } from "./services/contracts/globeWallet";
 import { AppError, NotFoundError } from "./errors/appError";
 import { PriceHistoryService, PriceService, createDefaultPriceServices } from "./services/price";
 import { loadOpenApiSpec } from "./openapi";
+import { PgTransactionStore, type TransactionStore } from "./services/transactionStatus";
+import { rawPool } from "./db";
 
 // #23 — inbound request IDs are only trusted if they match this format.
 // Anything else (newlines, control chars, oversized values) is discarded
@@ -82,6 +84,8 @@ export interface HealthCheckDeps {
 export interface CreateAppOptions {
   disableHealthCache?: boolean;
   healthCheckDeps?: HealthCheckDeps;
+  /** Submission status store behind /transactions/status (defaults to Postgres). */
+  txStore?: TransactionStore;
 }
 
 async function timedCheck(
@@ -551,7 +555,10 @@ export function createApp(
   app.use("/api/v1/wallet", createWalletRouter(stellar));
   app.use("/api/v1/account", createAccountRouter(stellar));
   // #60 — transaction detail lookup (and scoped per-account status feed)
-  app.use("/api/v1/transactions", createTransactionsRouter(stellar));
+  app.use(
+    "/api/v1/transactions",
+    createTransactionsRouter(stellar, options.txStore ?? new PgTransactionStore(rawPool))
+  );
   // #63 — resolve G.../M.../federation (name*domain) addresses
   app.use("/api/v1/resolve", createResolveRouter());
   app.use("/api/v1/contract", createContractRouter(globeWallet));

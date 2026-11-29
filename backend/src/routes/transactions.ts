@@ -6,9 +6,7 @@ import { requireAccountMatch } from "../middleware/requireAccountMatch";
 import { AppError, NotFoundError } from "../errors/appError";
 import { StellarService } from "../services/stellar";
 import { isValidAccountId } from "../validation/historyQuery";
-import { PgTransactionStore, TransactionSubmitter } from "../services/transactionStatus";
-import { config } from "../config";
-import * as StellarSdk from "@stellar/stellar-sdk";
+import type { TransactionStore } from "../services/transactionStatus";
 
 /**
  * #60 — single transaction by hash, for the transaction detail screen and
@@ -17,8 +15,7 @@ import * as StellarSdk from "@stellar/stellar-sdk";
  */
 export function createTransactionsRouter(
   stellar?: StellarService,
-  txStore?: PgTransactionStore,
-  _txSubmitter?: TransactionSubmitter
+  txStore?: TransactionStore
 ): Router {
   const router = Router();
 
@@ -144,25 +141,4 @@ export function createTransactionsRouter(
   );
 
   return router;
-}
-
-/**
- * Create a TransactionSubmitter instance for async submission.
- */
-export function createTransactionSubmitter(): TransactionSubmitter {
-  const server = new StellarSdk.Horizon.Server(config.HORIZON_URL);
-  
-  // In production, use Redis for pub/sub
-  const publisher = new (class {
-    async publish(_hash: string, _status: string, _details?: any) {}
-  })();
-
-  return new TransactionSubmitter({
-    server,
-    store: new PgTransactionStore(null as any), // Will be replaced in production
-    publisher,
-    pollingIntervalMs: 2000,
-    pollingTimeoutMs: 60_000,
-    maxRetries: 3,
-  });
 }

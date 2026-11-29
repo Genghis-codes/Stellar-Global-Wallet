@@ -28,6 +28,7 @@ import {
 } from "./transactionEnvelope";
 import type { TransactionDetail, TransactionSummary } from "@stellar-global-wallet/types";
 import { fromStroops, toStroops } from "../utils/stroops";
+import type { SubmissionTracker, SubmittedEnvelope } from "./submissionTracker";
 import { isGAddress } from "../utils/stellarAddress";
 import { DEFAULT_SLIPPAGE_BPS, maxSendAfterSlippage, minReceiveAfterSlippage } from "../utils/slippage";
 import { assetKey, computePaymentFlags, parseVerifiedAssetsList, PaymentFlag } from "./paymentFlags";
@@ -184,6 +185,7 @@ export class StellarService {
    */
   private readonly builtTxs: BuiltTransactionRegistry | null;
   private readonly maxResponseBytes: number;
+  private tracker: SubmissionTracker | null = null;
 
   constructor(
     accountLock: AccountLock = new InProcessAccountLock(),
@@ -929,17 +931,58 @@ export class StellarService {
     // #194 — only relay what this API built (exact hash match).
     if (this.builtTxs) await this.builtTxs.verify(parsed);
     assertNotExpired(parsed.transaction);
+    return this.relayParsed(parsed);
+  }
+
+  /**
+   * Wire the async submission tracker: every relayed envelope is recorded
+   * in transaction_status (see services/submissionTracker.ts).
+   */
+  setSubmissionTracker(tracker: SubmissionTracker | null): void {
+    this.tracker = tracker;
+  }
+
+  /** Ledger lookup for the tracker: null while Horizon doesn't know the hash. */
+  async lookupTransactionOutcome(hash: string): Promise<{ successful: boolean; ledger: number } | null> {
+    try {
+      const raw = await this.server.transactions().transaction(hash).call();
+      validateHorizonTransactionLookup(raw, this.maxResponseBytes);
+      const record = raw as unknown as { successful: boolean; ledger_attr?: number; ledger?: number };
+      return { successful: record.successful, ledger: Number(record.ledger_attr ?? record.ledger ?? 0) };
+    } catch (err) {
+      if (hasResponseStatus(err, 404)) return null;
+      throw err;
+    }
+  }
+
+  /** Submit an already parsed and vetted envelope, recording its status. */
+  protected async relayParsed(parsed: ParsedSignedTransaction): Promise<SubmitSignedResult | SubmitSignedPending> {
+    const envelope = describeEnvelope(parsed);
+    await this.tracker?.submitting(envelope);
 
     try {
       const response = validateHorizonSubmitResponse(
         await this.server.submitTransaction(parsed.transaction),
         this.maxResponseBytes
       );
+      await this.tracker?.settled(envelope, {
+        status: response.successful ? "success" : "failed",
+        ledger: response.ledger,
+      });
       return { hash: response.hash, ledger: response.ledger, successful: response.successful };
     } catch (err) {
       // A gateway timeout says nothing about whether the transaction landed.
-      if (hasResponseStatus(err, 504)) return { hash: parsed.hash, status: "pending" };
-      throw await this.translateSignedSubmissionError(err, parsed);
+      if (hasResponseStatus(err, 504)) {
+        await this.tracker?.settled(envelope, { status: "pending" });
+        return { hash: parsed.hash, status: "pending" };
+      }
+      const translated = await this.translateSignedSubmissionError(err, parsed);
+      await this.tracker?.settled(envelope, {
+        status: "failed",
+        errorMessage: (translated as Error)?.message,
+        resultCodes: resultCodesOf(err),
+      });
+      throw translated;
     }
   }
 
@@ -2498,6 +2541,28 @@ function hasResponseStatus(err: unknown, status: number): boolean {
       }
     | undefined;
   return candidate?.response?.status === status || candidate?.cause?.response?.status === status;
+}
+
+/** Tracker metadata for a parsed envelope. */
+function describeEnvelope(parsed: ParsedSignedTransaction): SubmittedEnvelope {
+  const tx = parsed.transaction;
+  const inner = "innerTransaction" in tx ? tx.innerTransaction : tx;
+  const maxTime = Number(inner.timeBounds?.maxTime ?? 0);
+  return {
+    hash: parsed.hash,
+    accountId: parsed.sourcePublicKey,
+    fee: String(tx.fee),
+    operationCount: inner.operations.length,
+    maxTime: maxTime > 0 ? maxTime : undefined,
+  };
+}
+
+/** Horizon result codes of a failed submission, as a compact JSON string. */
+function resultCodesOf(err: unknown): string | undefined {
+  const response = (err as { response?: { extras?: { result_codes?: unknown }; data?: { extras?: { result_codes?: unknown } } } })
+    ?.response;
+  const codes = response?.extras?.result_codes ?? response?.data?.extras?.result_codes;
+  return codes ? JSON.stringify(codes) : undefined;
 }
 
 function translateSubmissionError(err: unknown, sourcePublicKey: string): unknown {

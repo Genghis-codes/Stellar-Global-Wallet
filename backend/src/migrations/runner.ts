@@ -177,6 +177,33 @@ export const migrations: Migration[] = [
       `);
     },
   },
+  {
+    // The async submission tracker (/transactions/status/:hash and
+    // /transactions/account/:id/statuses) reads this table, but nothing
+    // created it, so both routes could never return data.
+    name: "006_transaction_status",
+    up: async (client) => {
+      await client.query(`
+        CREATE TABLE IF NOT EXISTS transaction_status (
+          hash VARCHAR(64) PRIMARY KEY,
+          account_id VARCHAR(56) NOT NULL,
+          status VARCHAR(16) NOT NULL,
+          ledger INTEGER,
+          error_message TEXT,
+          result_codes TEXT,
+          fee VARCHAR(32),
+          operation_count INTEGER,
+          created_at TIMESTAMPTZ NOT NULL DEFAULT NOW(),
+          updated_at TIMESTAMPTZ NOT NULL DEFAULT NOW()
+        );
+        CREATE INDEX IF NOT EXISTS transaction_status_account_created_idx
+          ON transaction_status (account_id, created_at DESC);
+      `);
+    },
+    down: async (client) => {
+      await client.query(`DROP TABLE IF EXISTS transaction_status CASCADE;`);
+    },
+  },
 ];
 
 /** Arbitrary constant key for the migration advisory lock. */

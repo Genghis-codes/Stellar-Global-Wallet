@@ -56,12 +56,21 @@ interface TransactionRow {
 }
 
 export class PgTransactionStore implements TransactionStore {
-  constructor(private readonly db: Pool) {}
+  constructor(private readonly db: Pick<Pool, "query">) {}
 
+  /**
+   * Insert a record, or reset an existing one (a client re-submitting the
+   * same envelope after a timeout) back to the new status.
+   */
   async create(record: Omit<TransactionRecord, "createdAt" | "updatedAt">): Promise<TransactionRecord> {
     const { rows } = await this.db.query<TransactionRow>(
       `INSERT INTO transaction_status (hash, account_id, status, ledger, error_message, result_codes, fee, operation_count)
        VALUES ($1, $2, $3, $4, $5, $6, $7, $8)
+       ON CONFLICT (hash) DO UPDATE
+         SET status = EXCLUDED.status,
+             error_message = NULL,
+             result_codes = NULL,
+             updated_at = NOW()
        RETURNING *`,
       [
         record.hash,
@@ -111,6 +120,11 @@ export class PgTransactionStore implements TransactionStore {
       values.push(patch.operationCount);
     }
 
+    if (set.length === 0) {
+      const current = await this.get(hash);
+      if (!current) throw new Error(`transaction_status row ${hash} not found`);
+      return current;
+    }
     const { rows } = await this.db.query<TransactionRow>(
       `UPDATE transaction_status SET ${set.join(", ")}, updated_at = NOW() WHERE hash = $1 RETURNING *`,
       values
