@@ -58,6 +58,13 @@ describe("DashboardView", () => {
     expect(screen.queryByRole("button", { name: "View XLM price" })).toBeNull();
   });
 
+  it("links to the send and receive flows", async () => {
+    vi.spyOn(api.account, "reserves").mockResolvedValue(reserves);
+    renderWithProviders(<DashboardView />);
+    expect(screen.getByRole("link", { name: "Send" })).toHaveAttribute("href", "/send");
+    expect(screen.getByRole("link", { name: "Receive" })).toHaveAttribute("href", "/receive");
+  });
+
   it("shows the total portfolio value when prices are available", async () => {
     vi.spyOn(api.config, "flags").mockResolvedValue({ ...flags, priceOracle: true });
     vi.spyOn(api.account, "reserves").mockResolvedValue(reserves);

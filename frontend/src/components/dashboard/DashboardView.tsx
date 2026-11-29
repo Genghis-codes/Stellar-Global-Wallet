@@ -1,7 +1,8 @@
 "use client";
 
 import { useState } from "react";
-import { RefreshIcon } from "@/components/icons";
+import Link from "next/link";
+import { ReceiveIcon, RefreshIcon, SendIcon } from "@/components/icons";
 import { PageHeader } from "@/components/layout/PageHeader";
 import { Button } from "@/components/ui/Button";
 import { EmptyState } from "@/components/ui/EmptyState";
@@ -18,6 +19,10 @@ import { PriceDetailModal } from "@/components/prices/PriceDetailModal";
 import { PortfolioValueCard } from "./PortfolioValueCard";
 import { UnfundedAccount } from "./UnfundedAccount";
 
+/** Send / Receive shortcuts, styled like small secondary buttons. */
+const QUICK_ACTION =
+  "inline-flex h-8 items-center gap-1.5 rounded-lg border border-border bg-surface px-3 text-sm font-medium text-fg hover:bg-surface-muted";
+
 export function DashboardView() {
   const account = useCurrentAccount();
   const reserves = useAccountReserves(account);
@@ -32,15 +37,23 @@ export function DashboardView() {
         title="Dashboard"
         description="Your balances on the Stellar network."
         actions={
-          <Button
-            variant="secondary"
-            size="sm"
-            leftIcon={<RefreshIcon className="h-4 w-4" />}
-            loading={reserves.isFetching}
-            onClick={() => void reserves.refetch()}
-          >
-            Refresh
-          </Button>
+          <>
+            <Link href="/send" className={QUICK_ACTION}>
+              <SendIcon className="h-4 w-4" /> Send
+            </Link>
+            <Link href="/receive" className={QUICK_ACTION}>
+              <ReceiveIcon className="h-4 w-4" /> Receive
+            </Link>
+            <Button
+              variant="secondary"
+              size="sm"
+              leftIcon={<RefreshIcon className="h-4 w-4" />}
+              loading={reserves.isFetching}
+              onClick={() => void reserves.refetch()}
+            >
+              Refresh
+            </Button>
+          </>
         }
       />
 
