@@ -52,7 +52,7 @@ export function useSignerChange(info: MultisigInfo, account: string) {
         void queryClient.invalidateQueries({ queryKey: queryKeys.pendingTxs.all(account) });
         return { kind: "shared", pendingTx };
       }
-      const result = await api.multisig.submit(signed);
+      const result = await api.multisig.submit(signed, account);
       void queryClient.invalidateQueries({ queryKey: queryKeys.account.all(account) });
       return { kind: "submitted", hash: result.hash, pending: isSubmitPending(result) };
     } finally {

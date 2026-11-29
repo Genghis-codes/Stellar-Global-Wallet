@@ -68,7 +68,7 @@ describe("removing a signer", () => {
     expect(screen.getByRole("dialog")).toHaveTextContent("Combined weight would drop to 3");
     await user.click(screen.getByLabelText("I understand the risks"));
     await user.click(screen.getByRole("button", { name: "Remove signer" }));
-    await waitFor(() => expect(submit).toHaveBeenCalledWith("signed:TX"));
+    await waitFor(() => expect(submit).toHaveBeenCalledWith("signed:TX", G));
     expect(build).toHaveBeenCalledWith({ sourcePublicKey: G, removeSigners: [C] });
   });
 });
