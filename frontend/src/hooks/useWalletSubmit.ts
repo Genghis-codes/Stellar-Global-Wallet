@@ -2,6 +2,7 @@
 
 import { useMutation, useQueryClient } from "@tanstack/react-query";
 import { api } from "@/lib/api";
+import { isApiError } from "@/lib/api/errors";
 import type { SubmitResult } from "@/lib/api/endpoints/wallet";
 import { queryKeys } from "@/lib/query/keys";
 import { buildFeeBump, needsFeeBump } from "@/lib/stellar/feeBump";
@@ -35,6 +36,27 @@ export interface WalletSubmitOutput {
   submittedXdr: string;
 }
 
+/** Attempts and pause for IDEMPOTENCY_KEY_IN_FLIGHT (the first submission with this key is still running). */
+export const IN_FLIGHT_RETRIES = 3;
+export const IN_FLIGHT_DELAY_MS = 1500;
+
+/**
+ * Submit, and when the backend says the same idempotency key is still in
+ * flight (409, e.g. after a double click or a retry during a slow
+ * submission) wait and ask again: the replay returns the first result
+ * instead of submitting twice.
+ */
+async function submitWithReplay(signedXdr: string, account: string, idempotencyKey: string) {
+  for (let attempt = 1; ; attempt++) {
+    try {
+      return await api.wallet.submit(signedXdr, { account, idempotencyKey });
+    } catch (error) {
+      if (!(isApiError(error) && error.code === "IDEMPOTENCY_KEY_IN_FLIGHT") || attempt >= IN_FLIGHT_RETRIES) throw error;
+      await new Promise((resolve) => setTimeout(resolve, IN_FLIGHT_DELAY_MS));
+    }
+  }
+}
+
 /** A fresh idempotency key for one user-confirmed submission. */
 export function newIdempotencyKey(): string {
   return globalThis.crypto?.randomUUID?.() ?? `${Date.now()}-${Math.random().toString(36).slice(2)}`;
@@ -63,7 +85,7 @@ export function useWalletSubmit() {
         const bump = buildFeeBump(signedXdr, account, perOperationFee, passphrase);
         submittedXdr = await wallet.signTransaction(bump, { networkPassphrase: passphrase, address: account });
       }
-      const result = await api.wallet.submit(submittedXdr, { account, idempotencyKey });
+      const result = await submitWithReplay(submittedXdr, account, idempotencyKey);
       return { result, signedXdr, submittedXdr };
     },
     // A failed submission can still consume a fee, so refresh either way.
