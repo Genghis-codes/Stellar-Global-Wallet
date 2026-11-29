@@ -257,11 +257,19 @@ export class ApiClient {
     });
 
     if (!res.ok) {
-      await this.expireSession();
+      // Only a rejected refresh token (401/403) ends the session. A
+      // transient failure (429, 5xx, gateway errors) must not sign the user
+      // out: surface it and keep the stored tokens so a later call can retry.
+      if (res.status === 401 || res.status === 403) {
+        await this.expireSession();
+      }
+      const body = await this.safeJson(res);
+      const { code, message } = readErrorBody(body);
+      throw new ApiError(message ?? `Token refresh failed with status ${res.status}`, res.status, code, body);
     }
 
     // Refresh tokens rotate on every use, so store the new pair.
-    const data = (await res.json()) as { accessToken?: string; refreshToken?: string };
+    const data = ((await this.safeJson(res)) ?? {}) as { accessToken?: string; refreshToken?: string };
     if (!data.accessToken) {
       await this.expireSession();
     }

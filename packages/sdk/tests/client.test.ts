@@ -80,6 +80,34 @@ test("clears the session when the refresh token is rejected", async () => {
   assert.equal(store.get(), null);
 });
 
+test("keeps the session when the refresh endpoint fails transiently", async () => {
+  let expiredCalled = false;
+  const store = new InMemoryTokenStore();
+  store.set({ accessToken: "old", refreshToken: "r-old" });
+
+  const client = new ApiClient({
+    baseUrl: "http://api.test",
+    tokenStore: store,
+    onSessionExpired: () => {
+      expiredCalled = true;
+    },
+    fetch: async (input) =>
+      String(input).endsWith("/refresh")
+        ? json(503, { error: { code: "SERVICE_UNAVAILABLE", message: "try later" } })
+        : expired(),
+  });
+
+  await assert.rejects(client.request("/a"), (err: unknown) => {
+    assert.ok(err instanceof ApiError);
+    assert.ok(!(err instanceof SessionExpiredError));
+    assert.equal(err.status, 503);
+    assert.equal(err.code, "SERVICE_UNAVAILABLE");
+    return true;
+  });
+  assert.equal(expiredCalled, false);
+  assert.deepEqual(store.get(), { accessToken: "old", refreshToken: "r-old" });
+});
+
 test("retries idempotent requests on 503 and honours Retry-After", async () => {
   let attempts = 0;
   const client = new ApiClient({
