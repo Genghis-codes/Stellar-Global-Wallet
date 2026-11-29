@@ -193,6 +193,15 @@ async function handleIdempotentRequest(
   }
 }
 
+/** Wallet routes exempt from the router-wide body-actor check (see below). */
+export const SELF_SCOPED_WALLET_ROUTES: readonly RegExp[] = [
+  /^\/submit$/,
+  /^\/payment-requests(?:\/parse)?$/,
+  /^\/paths\/strict-(?:send|receive)$/,
+  /^\/[^/]+\/muxed$/,
+  /^\/[^/]+\/thresholds$/,
+];
+
 export function createWalletRouter(stellar: StellarService): Router {
   const walletRouter = Router();
 
@@ -212,8 +221,17 @@ export function createWalletRouter(stellar: StellarService): Router {
   });
 
   walletRouter.use(jwtAuth);
-  // #33 — a token for account A cannot act for account B.
-  walletRouter.use(requireAccountMatch());
+  // #33 — a token for account A cannot act for account B. Routes that act
+  // as no account (path finding, SEP-7 request encoding/parsing), and routes
+  // that scope themselves (signed-envelope submits check the envelope's
+  // source; /:publicKey/* check the path account) skip the body-actor check,
+  // which otherwise rejected them with "Actor account required".
+  const scopeByBodyActor = requireAccountMatch();
+  walletRouter.use((req, res, next) =>
+    SELF_SCOPED_WALLET_ROUTES.some((pattern) => pattern.test(req.path))
+      ? next()
+      : scopeByBodyActor(req, res, next)
+  );
 
   // Non-custodial client-side signing routes (/send/build, /path-payment-*/build, /submit).
   // Mounted after jwtAuth + requireAccountMatch so every route inherits account scoping.
