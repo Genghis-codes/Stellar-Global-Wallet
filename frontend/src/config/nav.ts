@@ -12,6 +12,7 @@ import {
   SettingsIcon,
   ShieldIcon,
   SwapIcon,
+  UsersIcon,
 } from "@/components/icons";
 
 export interface NavItem {
@@ -40,6 +41,7 @@ export const NAV_ITEMS: NavItem[] = [
   { href: "/activity", label: "Activity", labelKey: "nav.activity", icon: ActivityIcon },
   { href: "/assets", label: "Assets", labelKey: "nav.assets", icon: CoinsIcon },
   { href: "/claimable", label: "Claimable", labelKey: "nav.claimable", icon: GiftIcon },
+  { href: "/contacts", label: "Contacts", labelKey: "nav.contacts", icon: UsersIcon },
   { href: "/security/signers", label: "Signers", labelKey: "nav.signers", icon: KeyIcon, sectionKey: "nav.section.security" },
   { href: "/security/pending", label: "Pending", labelKey: "nav.pending", icon: PenIcon, sectionKey: "nav.section.security" },
   { href: "/security/smart-wallet", label: "Smart wallet", labelKey: "nav.smartWallet", icon: ShieldIcon, sectionKey: "nav.section.security" },
