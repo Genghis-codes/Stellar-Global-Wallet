@@ -47,7 +47,7 @@ describe("FeeBumpAction", () => {
     await userEvent.click(await screen.findByRole("button", { name: "Speed up (0.0001 XLM)" }, { timeout: 10_000 }));
 
     expect(buildFeeBump).toHaveBeenCalledWith("SIGNED", G, 500n, "pp");
-    expect(submit).toHaveBeenCalledWith("SIGNED_BUMP", { account: G, idempotencyKey: expect.any(String) });
+    expect(submit).toHaveBeenCalledWith("SIGNED_BUMP", { idempotencyKey: expect.any(String) });
     expect(onSubmitted).toHaveBeenCalledWith({ hash: "h2", successful: true });
   });
 

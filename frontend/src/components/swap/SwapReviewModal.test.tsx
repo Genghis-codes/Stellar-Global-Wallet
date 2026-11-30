@@ -65,7 +65,7 @@ describe("SwapReviewModal", () => {
       quotedDestAmount: "1.2",
     });
     expect(signTransaction).toHaveBeenCalledWith("UNSIGNED", { networkPassphrase: Networks.TESTNET, address: G });
-    expect(submit).toHaveBeenCalledWith("SIGNED", expect.objectContaining({ account: G }));
+    expect(submit).toHaveBeenCalledWith("SIGNED", expect.anything());
     expect(onDone).toHaveBeenCalled();
     expect(screen.getByRole("link", { name: /abcdef123456/ })).toHaveAttribute("href", expect.stringContaining("/tx/abcdef1234567890"));
   });

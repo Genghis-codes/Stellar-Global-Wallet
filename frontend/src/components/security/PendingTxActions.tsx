@@ -71,7 +71,7 @@ export function PendingTxActions({ tx, account, onBusyChange }: PendingTxActions
     await track(setSubmitPhase, async () => {
       try {
         setSubmitPhase("submitting");
-        const result = await api.multisig.submit(tx.xdr, account, `pending-tx:${tx.id}`);
+        const result = await api.multisig.submit(tx.xdr, `pending-tx:${tx.id}`);
         void queryClient.invalidateQueries({ queryKey: queryKeys.account.all(account) });
         void queryClient.invalidateQueries({ queryKey: queryKeys.pendingTxs.all(account) });
         toast.show(

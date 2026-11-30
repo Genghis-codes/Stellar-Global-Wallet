@@ -34,7 +34,7 @@ describe("AddAssetModal", () => {
 
     expect(await screen.findByText("USDC added")).toBeInTheDocument();
     expect(build).toHaveBeenCalledWith({ account: G, asset: { code: "USDC", issuer: ISSUER } });
-    expect(submit).toHaveBeenCalledWith("signed:TL", { account: G });
+    expect(submit).toHaveBeenCalledWith("signed:TL");
     expect(onClose).toHaveBeenCalled();
   });
 

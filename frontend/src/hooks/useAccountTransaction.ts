@@ -32,7 +32,7 @@ export function useAccountTransaction(account: string) {
 
   const execute = useCallback(
     async (build: () => Promise<BuiltTransaction>): Promise<AccountTxOutcome> => {
-      const result = await run({ build, submit: (signed) => api.wallet.submit(signed, { account }) });
+      const result = await run({ build, submit: (signed) => api.wallet.submit(signed) });
       void queryClient.invalidateQueries({ queryKey: queryKeys.account.all(account) });
       if (isSubmitPending(result)) return { hash: result.hash, pending: true };
       if (!result.successful) throw new TransactionFailedError(result.hash);

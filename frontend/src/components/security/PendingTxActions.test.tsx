@@ -69,7 +69,7 @@ describe("PendingTxActions: submit", () => {
     const ready = pendingTx({ status: "ready", collectedSigners: [B, G], collectedWeight: 2 });
     renderWithProviders(<PendingTxActions tx={ready} account={G} />);
     await userEvent.setup().click(screen.getByRole("button", { name: "Submit" }));
-    await waitFor(() => expect(submit).toHaveBeenCalledWith("AAAA", G, "pending-tx:tx-1"));
+    await waitFor(() => expect(submit).toHaveBeenCalledWith("AAAA", "pending-tx:tx-1"));
     expect(await screen.findByText("Transaction submitted")).toBeInTheDocument();
   });
 

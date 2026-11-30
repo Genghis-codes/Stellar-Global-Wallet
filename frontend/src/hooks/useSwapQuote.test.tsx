@@ -44,7 +44,7 @@ describe("useSwapQuote", () => {
       wrapper,
     });
     await waitFor(() => expect(result.current.query.data?.destination_amount).toBe("1.2"));
-    expect(spy).toHaveBeenCalledWith(G, { sourceAmount: "10", sourceAsset: "XLM", destinationAsset: USDC }, expect.anything());
+    expect(spy).toHaveBeenCalledWith({ sourceAmount: "10", sourceAsset: "XLM", destinationAsset: USDC }, expect.anything());
   });
 
   it("asks strict-receive for exact-output swaps", async () => {
@@ -53,7 +53,7 @@ describe("useSwapQuote", () => {
       wrapper,
     });
     await waitFor(() => expect(result.current.query.data?.source_amount).toBe("8.5"));
-    expect(spy).toHaveBeenCalledWith(G, { destinationAmount: "1", destinationAsset: USDC, sourceAsset: "XLM" }, expect.anything());
+    expect(spy).toHaveBeenCalledWith({ destinationAmount: "1", destinationAsset: USDC, sourceAsset: "XLM" }, expect.anything());
   });
 
   it("returns null when there is no route and skips invalid input", async () => {

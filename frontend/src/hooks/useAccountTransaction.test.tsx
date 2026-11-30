@@ -24,7 +24,7 @@ describe("useAccountTransaction", () => {
     const { result } = renderHook(() => useAccountTransaction(G), { wrapper });
     await expect(result.current.execute(async () => ({ xdr: "TX", networkPassphrase: "Test" }))).resolves.toEqual({ hash: "h1", pending: false });
     expect(signTransaction).toHaveBeenCalledWith("TX", { networkPassphrase: "Test", address: G });
-    expect(submit).toHaveBeenCalledWith("signed:TX", { account: G });
+    expect(submit).toHaveBeenCalledWith("signed:TX");
     expect(invalidate).toHaveBeenCalledWith({ queryKey: ["account", G] });
   });
 

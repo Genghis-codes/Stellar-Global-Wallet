@@ -49,7 +49,7 @@ export const IN_FLIGHT_DELAY_MS = 1500;
 async function submitWithReplay(signedXdr: string, account: string, idempotencyKey: string) {
   for (let attempt = 1; ; attempt++) {
     try {
-      return await api.wallet.submit(signedXdr, { account, idempotencyKey });
+      return await api.wallet.submit(signedXdr, { idempotencyKey });
     } catch (error) {
       if (!(isApiError(error) && error.code === "IDEMPOTENCY_KEY_IN_FLIGHT") || attempt >= IN_FLIGHT_RETRIES) throw error;
       await new Promise((resolve) => setTimeout(resolve, IN_FLIGHT_DELAY_MS));

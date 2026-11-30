@@ -50,7 +50,7 @@ export function FeeBumpAction({ signedXdr, networkPassphrase, onSubmitted }: Fee
     mutationFn: async () => {
       const bump = buildFeeBump(signedXdr, account, perOp, networkPassphrase);
       const signed = await wallet.signTransaction(bump, { networkPassphrase, address: account });
-      return api.wallet.submit(signed, { account, idempotencyKey: newIdempotencyKey() });
+      return api.wallet.submit(signed, { idempotencyKey: newIdempotencyKey() });
     },
     onSuccess: (result) => onSubmitted(result),
     onSettled: refresh,

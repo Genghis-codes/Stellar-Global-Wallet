@@ -31,7 +31,7 @@ export function PaymentRequestForm({ account, assets }: { account: string; asset
   const create = useMutation({
     mutationFn: () => {
       const asset = parseAssetId(assetId);
-      return api.wallet.createPaymentRequest(account, {
+      return api.wallet.createPaymentRequest({
         destination: account,
         amount: amount.trim() || undefined,
         asset_code: asset?.issuer ? asset.code : undefined,

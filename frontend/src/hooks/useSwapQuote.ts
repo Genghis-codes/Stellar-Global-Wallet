@@ -39,12 +39,8 @@ export function useSwapQuote(input: SwapQuoteInput, debounceMs = 400) {
     queryKey: queryKeys.swap.quote(account, mode, from, to, amount),
     queryFn: ({ signal }) =>
       mode === "send"
-        ? api.wallet.strictSendPaths(account, { sourceAmount: amount, sourceAsset: from, destinationAsset: to }, signal)
-        : api.wallet.strictReceivePaths(
-            account,
-            { destinationAmount: amount, destinationAsset: to, sourceAsset: from },
-            signal,
-          ),
+        ? api.wallet.strictSendPaths({ sourceAmount: amount, sourceAsset: from, destinationAsset: to }, signal)
+        : api.wallet.strictReceivePaths({ destinationAmount: amount, destinationAsset: to, sourceAsset: from }, signal),
     select: (paths) => bestSwapPath(paths, mode, from, to),
     enabled: canQuote(settled) && amount === input.amount.trim(),
     staleTime: 10_000,

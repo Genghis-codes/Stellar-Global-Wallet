@@ -73,11 +73,11 @@ describe("walletApi builds", () => {
 });
 
 describe("walletApi.submit", () => {
-  it("sends only the signed XDR in the body and the actor in the query", async () => {
+  it("sends only the signed XDR in the body, with no actor query", async () => {
     const { fetch, wallet } = setup(jsonResponse({ hash: "abc", ledger: 7, successful: true }));
-    const result = await wallet.submit("SIGNED", { account: G, idempotencyKey: "key-1" });
+    const result = await wallet.submit("SIGNED", { idempotencyKey: "key-1" });
 
-    expect(fetch.mock.calls[0]![0]).toBe(`http://api.test/api/v1/wallet/submit?sourcePublicKey=${G}`);
+    expect(fetch.mock.calls[0]![0]).toBe("http://api.test/api/v1/wallet/submit");
     expect(body(fetch)).toEqual({ signedXdr: "SIGNED" });
     expect(callHeaders(fetch)["Idempotency-Key"]).toBe("key-1");
     expect(isSubmitPending(result)).toBe(false);
@@ -85,7 +85,7 @@ describe("walletApi.submit", () => {
 
   it("recognises a pending (202) result", async () => {
     const { fetch, wallet } = setup(jsonResponse({ hash: "abc", status: "pending" }, { status: 202 }));
-    const result = await wallet.submit("SIGNED", { account: G });
+    const result = await wallet.submit("SIGNED");
     expect(isSubmitPending(result)).toBe(true);
     expect(callHeaders(fetch)["Idempotency-Key"]).toBeUndefined();
   });
@@ -119,19 +119,19 @@ describe("walletApi paths", () => {
     path: [],
   };
 
-  it("unwraps strict-send paths and scopes the request to the account", async () => {
+  it("unwraps strict-send paths", async () => {
     const { fetch, wallet } = setup(jsonResponse({ paths: [record] }));
     await expect(
-      wallet.strictSendPaths(G, { sourceAmount: "10", sourceAsset: "XLM", destinationAsset: `USDC:${DEST}` }),
+      wallet.strictSendPaths({ sourceAmount: "10", sourceAsset: "XLM", destinationAsset: `USDC:${DEST}` }),
     ).resolves.toEqual([record]);
-    expect(fetch.mock.calls[0]![0]).toBe(`http://api.test/api/v1/wallet/paths/strict-send?sourcePublicKey=${G}`);
+    expect(fetch.mock.calls[0]![0]).toBe("http://api.test/api/v1/wallet/paths/strict-send");
     expect(body(fetch)).toEqual({ sourceAmount: "10", sourceAsset: "XLM", destinationAsset: `USDC:${DEST}` });
   });
 
   it("unwraps strict-receive paths", async () => {
     const { fetch, wallet } = setup(jsonResponse({ paths: [] }));
-    await expect(wallet.strictReceivePaths(G, { destinationAmount: "1", destinationAsset: "XLM" })).resolves.toEqual([]);
-    expect(fetch.mock.calls[0]![0]).toBe(`http://api.test/api/v1/wallet/paths/strict-receive?sourcePublicKey=${G}`);
+    await expect(wallet.strictReceivePaths({ destinationAmount: "1", destinationAsset: "XLM" })).resolves.toEqual([]);
+    expect(fetch.mock.calls[0]![0]).toBe("http://api.test/api/v1/wallet/paths/strict-receive");
   });
 });
 
@@ -139,16 +139,16 @@ describe("walletApi payment requests", () => {
   it("creates a SEP-7 pay URI", async () => {
     const uri = `web+stellar:pay?destination=${G}&amount=5`;
     const { fetch, wallet } = setup(jsonResponse({ uri }));
-    await expect(wallet.createPaymentRequest(G, { destination: G, amount: "5" })).resolves.toEqual({ uri });
-    expect(fetch.mock.calls[0]![0]).toBe(`http://api.test/api/v1/wallet/payment-requests?sourcePublicKey=${G}`);
+    await expect(wallet.createPaymentRequest({ destination: G, amount: "5" })).resolves.toEqual({ uri });
+    expect(fetch.mock.calls[0]![0]).toBe("http://api.test/api/v1/wallet/payment-requests");
     expect(body(fetch)).toEqual({ destination: G, amount: "5" });
   });
 
   it("parses a URI into fields and warnings", async () => {
     const parsed = { fields: { destination: G, memo: "7", memo_type: "MEMO_ID" }, warnings: [] };
     const { fetch, wallet } = setup(jsonResponse(parsed));
-    await expect(wallet.parsePaymentRequest(G, "web+stellar:pay?x")).resolves.toEqual(parsed);
-    expect(fetch.mock.calls[0]![0]).toBe(`http://api.test/api/v1/wallet/payment-requests/parse?sourcePublicKey=${G}`);
+    await expect(wallet.parsePaymentRequest("web+stellar:pay?x")).resolves.toEqual(parsed);
+    expect(fetch.mock.calls[0]![0]).toBe("http://api.test/api/v1/wallet/payment-requests/parse");
     expect(body(fetch)).toEqual({ uri: "web+stellar:pay?x" });
   });
 });

@@ -56,11 +56,11 @@ describe("multisigApi", () => {
       jsonResponse({ hash: "h1", ledger: 5, successful: true }),
       jsonResponse({ hash: "h2", status: "pending" }, { status: 202 }),
     );
-    const done = await multisig.submit("SIGNED", G);
+    const done = await multisig.submit("SIGNED");
     expect(isSubmitPending(done)).toBe(false);
     expect(fetch.mock.calls[0]![1]?.body).toBe('{"signedXdr":"SIGNED"}');
-    expect(String(fetch.mock.calls[0]![0])).toContain(`/api/v1/wallet/submit?sourcePublicKey=${G}`);
-    const pending = await multisig.submit("SIGNED", G, "key-1");
+    expect(String(fetch.mock.calls[0]![0])).toMatch(/\/api\/v1\/wallet\/submit$/);
+    const pending = await multisig.submit("SIGNED", "key-1");
     expect(isSubmitPending(pending)).toBe(true);
     expect(fetch.mock.calls[1]![1]?.body).toBe('{"signedXdr":"SIGNED","idempotencyKey":"key-1"}');
   });

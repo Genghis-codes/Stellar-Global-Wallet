@@ -10,10 +10,9 @@ import type { AccountId } from "../types";
  * built, so never edit the XDR; wrapping it in a fee-bump is fine). The
  * custodial routes that take a secret key are deliberately not exposed.
  *
- * Every wallet route sits behind `requireAccountMatch()`, which needs the
- * acting account in the body or the query string. Routes whose body has no
- * actor field (submit, paths, payment requests) send it as
- * `?sourcePublicKey=` so the body still passes `rejectUnknownBodyFields`.
+ * Build routes name the acting account in the body (`sourcePublicKey`).
+ * Submit is scoped to the signed envelope's source or fee source, and the
+ * path and payment-request routes need only the session.
  */
 
 /** What every build route returns (services/transactionEnvelope.ts). */
@@ -104,8 +103,6 @@ export function isSubmitPending(result: SubmitResult): result is SubmitPending {
 }
 
 export interface SubmitOptions {
-  /** The signed-in account (the envelope's source or fee source). */
-  account: AccountId;
   /** Replays the first result when the same key is sent again. */
   idempotencyKey?: string;
 }
@@ -226,8 +223,6 @@ export interface TrustlineBuild {
   spendableXlmAfter: string;
 }
 
-const actor = (account: AccountId) => ({ sourcePublicKey: account });
-
 export function walletApi(client: ApiClient) {
   return {
     /** Unsigned payment (or createAccount for an unfunded destination). */
@@ -256,31 +251,25 @@ export function walletApi(client: ApiClient) {
      * destination asset. (`destinationPublicKey` is not sent: the backend
      * would then search every asset that account holds.)
      */
-    async strictSendPaths(account: AccountId, body: StrictSendPathsRequest, signal?: AbortSignal) {
-      const { paths } = await client.post<{ paths: PaymentPath[] }>("/api/v1/wallet/paths/strict-send", body, {
-        query: actor(account),
-        signal,
-      });
+    async strictSendPaths(body: StrictSendPathsRequest, signal?: AbortSignal) {
+      const { paths } = await client.post<{ paths: PaymentPath[] }>("/api/v1/wallet/paths/strict-send", body, { signal });
       return paths;
     },
 
     /** Routes that deliver exactly `destinationAmount` of the destination asset. */
-    async strictReceivePaths(account: AccountId, body: StrictReceivePathsRequest, signal?: AbortSignal) {
-      const { paths } = await client.post<{ paths: PaymentPath[] }>("/api/v1/wallet/paths/strict-receive", body, {
-        query: actor(account),
-        signal,
-      });
+    async strictReceivePaths(body: StrictReceivePathsRequest, signal?: AbortSignal) {
+      const { paths } = await client.post<{ paths: PaymentPath[] }>("/api/v1/wallet/paths/strict-receive", body, { signal });
       return paths;
     },
 
     /** Build a SEP-7 `web+stellar:pay?...` URI. */
-    createPaymentRequest(account: AccountId, body: PaymentRequestInput) {
-      return client.post<{ uri: string }>("/api/v1/wallet/payment-requests", body, { query: actor(account) });
+    createPaymentRequest(body: PaymentRequestInput) {
+      return client.post<{ uri: string }>("/api/v1/wallet/payment-requests", body);
     },
 
     /** Parse and sanity-check a SEP-7 pay URI (throws a 400 ApiError when it isn't one). */
-    parsePaymentRequest(account: AccountId, uri: string) {
-      return client.post<ParsedPaymentRequest>("/api/v1/wallet/payment-requests/parse", { uri }, { query: actor(account) });
+    parsePaymentRequest(uri: string) {
+      return client.post<ParsedPaymentRequest>("/api/v1/wallet/payment-requests/parse", { uri });
     },
 
     /**
@@ -301,9 +290,8 @@ export function walletApi(client: ApiClient) {
     },
 
     /** Submit a signed envelope (plain or fee-bump) built by this API. */
-    submit(signedXdr: string, { account, idempotencyKey }: SubmitOptions) {
+    submit(signedXdr: string, { idempotencyKey }: SubmitOptions = {}) {
       return client.post<SubmitResult>("/api/v1/wallet/submit", { signedXdr }, {
-        query: actor(account),
         headers: idempotencyKey ? { "Idempotency-Key": idempotencyKey } : undefined,
       });
     },

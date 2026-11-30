@@ -38,7 +38,7 @@ describe("useWalletSubmit", () => {
     await waitFor(() => expect(result.current.isSuccess).toBe(true));
 
     expect(signTransaction).toHaveBeenCalledWith("UNSIGNED", { networkPassphrase: networkPassphrase(), address: G });
-    expect(submit).toHaveBeenCalledWith("SIGNED", { account: G, idempotencyKey: "k1" });
+    expect(submit).toHaveBeenCalledWith("SIGNED", { idempotencyKey: "k1" });
     expect(result.current.data).toEqual({ result: { hash: "h", successful: true }, signedXdr: "SIGNED", submittedXdr: "SIGNED" });
     expect(invalidate).toHaveBeenCalledWith({ queryKey: ["account", G] });
   });
@@ -52,7 +52,7 @@ describe("useWalletSubmit", () => {
     await waitFor(() => expect(result.current.isSuccess).toBe(true));
 
     expect(signTransaction).toHaveBeenLastCalledWith("BUMP", expect.anything());
-    expect(submit).toHaveBeenCalledWith("SIGNED_BUMP", { account: G, idempotencyKey: "k2" });
+    expect(submit).toHaveBeenCalledWith("SIGNED_BUMP", { idempotencyKey: "k2" });
     expect(result.current.data?.signedXdr).toBe("SIGNED");
   });
 
@@ -76,7 +76,7 @@ describe("useWalletSubmit", () => {
     await waitFor(() => expect(result.current.isSuccess).toBe(true), { timeout: 10_000 });
 
     expect(submit).toHaveBeenCalledTimes(2);
-    expect(submit).toHaveBeenLastCalledWith("SIGNED", { account: G, idempotencyKey: "k4" });
+    expect(submit).toHaveBeenLastCalledWith("SIGNED", { idempotencyKey: "k4" });
   });
 
   it("gives up on other submit errors straight away", async () => {

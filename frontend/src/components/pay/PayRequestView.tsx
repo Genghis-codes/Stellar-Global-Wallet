@@ -33,7 +33,7 @@ export function PayRequestView({ uri }: { uri: string | null }) {
   const reserves = useAccountReserves(account);
   const parsed = useQuery({
     queryKey: queryKeys.wallet.paymentRequest(uri ?? ""),
-    queryFn: () => api.wallet.parsePaymentRequest(account, uri!),
+    queryFn: () => api.wallet.parsePaymentRequest(uri!),
     enabled: Boolean(uri),
     retry: false,
   });

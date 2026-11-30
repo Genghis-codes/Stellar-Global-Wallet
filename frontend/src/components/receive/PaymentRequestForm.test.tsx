@@ -32,7 +32,7 @@ describe("PaymentRequestForm", () => {
     await userEvent.type(screen.getByLabelText("Memo (optional)"), "991");
     await userEvent.click(screen.getByRole("button", { name: "Create request" }));
 
-    expect(create).toHaveBeenCalledWith(G, {
+    expect(create).toHaveBeenCalledWith({
       destination: G,
       amount: "25",
       asset_code: "USDC",

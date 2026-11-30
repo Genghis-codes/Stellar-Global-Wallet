@@ -36,7 +36,7 @@ describe("ClaimActions", () => {
     expect(await screen.findByText("USDC claimed")).toBeInTheDocument();
     expect(screen.getByText(/trustline was added/)).toBeInTheDocument();
     expect(claim).toHaveBeenCalledWith(G, ID);
-    expect(submit).toHaveBeenCalledWith("signed:CL", { account: G });
+    expect(submit).toHaveBeenCalledWith("signed:CL");
   });
 
   it("reclaims balances the account sent", async () => {

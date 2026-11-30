@@ -51,7 +51,7 @@ describe("PayRequestView", () => {
       "href",
       `/send?to=${DEST}&amount=12&memo=inv-7`,
     );
-    expect(parse).toHaveBeenCalledWith(G, "web+stellar:pay?destination=x");
+    expect(parse).toHaveBeenCalledWith("web+stellar:pay?destination=x");
   });
 
   it("blocks requests with warnings or memo types the send flow can't attach", async () => {

@@ -12,6 +12,9 @@ import { barPath, monthLabel, niceMax } from "./MonthlyFlowChart";
 const ME = "GBRPYHIL2CI3FNQ4BXLFMNDLFJUNPU2HY3ZMFSHONUCEOASW7QC7OX2H";
 const OTHER = "GA5ZSEJYB37JRC5AVCIA5MOP4RHTM335X2KGX3IHOJAPP5RE34K4KZVN";
 
+// user-event flows are slow on loaded CI machines; the default 5 s is too tight.
+vi.setConfig({ testTimeout: 20_000 });
+
 vi.mock("@/hooks/useAuth", () => ({ useAuth: () => ({ account: ME }) }));
 
 const daysAgo = (d: number) => new Date(Date.now() - d * 86_400_000).toISOString();

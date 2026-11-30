@@ -107,7 +107,7 @@ describe("SendView", () => {
     await userEvent.click(screen.getByRole("button", { name: "Sign and send" }));
     expect(await screen.findByText("Payment sent")).toBeInTheDocument();
     expect(signTransaction).toHaveBeenCalledWith("UNSIGNED", expect.objectContaining({ address: G }));
-    expect(submit).toHaveBeenCalledWith("SIGNED", { account: G, idempotencyKey: expect.any(String) });
+    expect(submit).toHaveBeenCalledWith("SIGNED", { idempotencyKey: expect.any(String) });
     expect(screen.getByRole("link", { name: /View on explorer/ })).toBeInTheDocument();
   });
 

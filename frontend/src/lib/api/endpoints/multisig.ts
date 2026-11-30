@@ -80,17 +80,12 @@ export function multisigApi(client: ApiClient) {
       return client.post<SetOptionsResult>("/api/v1/wallet/set-options/build", input);
     },
 
-    /**
-     * Submit a client-signed classic envelope; `idempotencyKey` makes retries
-     * safe. `requireAccountMatch()` needs the acting account and the body has
-     * no actor field, so it goes in `?sourcePublicKey=`.
-     */
-    submit(signedXdr: string, account: AccountId, idempotencyKey?: string) {
-      return client.post<SubmitResult | SubmitPending>(
-        "/api/v1/wallet/submit",
-        { signedXdr, ...(idempotencyKey ? { idempotencyKey } : {}) },
-        { query: { sourcePublicKey: account } },
-      );
+    /** Submit a client-signed classic envelope; `idempotencyKey` makes retries safe. */
+    submit(signedXdr: string, idempotencyKey?: string) {
+      return client.post<SubmitResult | SubmitPending>("/api/v1/wallet/submit", {
+        signedXdr,
+        ...(idempotencyKey ? { idempotencyKey } : {}),
+      });
     },
   };
 }

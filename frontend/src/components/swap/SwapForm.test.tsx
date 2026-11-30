@@ -74,7 +74,7 @@ describe("SwapForm", () => {
     await user.click(screen.getByRole("radio", { name: "Exact amount to receive" }));
     await user.type(screen.getByLabelText("Amount to receive"), "1");
     expect(await screen.findByText("Maximum spent")).toBeInTheDocument();
-    expect(spy).toHaveBeenCalledWith(G, { destinationAmount: "1", destinationAsset: USDC, sourceAsset: "XLM" }, expect.anything());
+    expect(spy).toHaveBeenCalledWith({ destinationAmount: "1", destinationAsset: USDC, sourceAsset: "XLM" }, expect.anything());
 
     await user.click(screen.getByRole("button", { name: "Switch assets" }));
     expect(screen.getByLabelText("You pay")).toHaveValue(USDC);

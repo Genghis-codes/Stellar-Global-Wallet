@@ -54,7 +54,7 @@ describe("AddSignerModal", { timeout: 20_000 }, () => {
     const user = await fill(B, "1");
     await user.click(screen.getByLabelText("I understand the risks"));
     await user.click(screen.getByRole("button", { name: "Add signer" }));
-    await waitFor(() => expect(submit).toHaveBeenCalledWith("signed:TX", G), { timeout: 5000 });
+    await waitFor(() => expect(submit).toHaveBeenCalledWith("signed:TX"), { timeout: 5000 });
     expect(build).toHaveBeenCalledWith({ sourcePublicKey: G, addSigners: [{ key: B, weight: 1 }] });
     expect(await screen.findByText("Signers updated")).toBeInTheDocument();
     expect(onClose).toHaveBeenCalled();

@@ -88,7 +88,7 @@ describe("CloseAccountView", () => {
 
     expect(await screen.findByText("Account closed")).toBeInTheDocument();
     expect(build).toHaveBeenCalledWith(G, D);
-    expect(submit).toHaveBeenCalledWith("signed:CLOSE", { account: G });
+    expect(submit).toHaveBeenCalledWith("signed:CLOSE");
     expect(signOut).toHaveBeenCalled();
     expect(push).toHaveBeenCalledWith("/");
   });
