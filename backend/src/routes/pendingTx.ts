@@ -20,7 +20,8 @@ import {
 } from "../services/pendingTxs";
 import { isGAddress, publicKeyMessage } from "../utils/stellarAddress";
 
-type SignerSource = Pick<StellarService, "getAccountThresholds">;
+type SignerSource = Pick<StellarService, "getAccountThresholds"> &
+  Partial<Pick<StellarService, "submitCosigned">>;
 
 /**
  * #74 — pending multisig transaction store for co-signers.
@@ -29,6 +30,7 @@ type SignerSource = Pick<StellarService, "getAccountThresholds">;
  *   GET    /?account=G...            list open transactions for an account
  *   GET    /:id                      fetch one (to sign client-side)
  *   POST   /:id/signatures   { xdr }  add your signatures from a signed copy
+ *   POST   /:id/submit                submit a "ready" transaction (any signer)
  *   DELETE /:id                      cancel (creator only)
  *
  * Only signers of the transaction's source account can create, read or
@@ -175,6 +177,44 @@ export function createPendingTxRouter(
       }
     }
   );
+
+  // Any co-signer may submit once the collected weight reached the
+  // threshold. Signatures are re-verified against the account's CURRENT
+  // signer list (it may have changed since they were collected).
+  router.post("/:id/submit", async (req, res, next) => {
+    try {
+      if (!stellar.submitCosigned) {
+        throw new AppError("Submission is not configured", { code: "SERVICE_UNAVAILABLE", status: 503 });
+      }
+      const { row, account } = await load(req.params.id, req.user!.sub);
+      if (row.status !== "pending" && row.status !== "ready") {
+        throw new AppError(`Pending transaction is ${row.status}`, {
+          code: row.status === "submitted" ? "TX_ALREADY_SUBMITTED" : "TX_EXPIRED",
+          status: 409,
+        });
+      }
+      const tx = parseClassicTransaction(row.xdr, networkPassphrase);
+      const signers = verifiedSigners(tx, account);
+      const collected = weightOf(signers, account);
+      const required = requiredWeightFor(tx, account);
+      if (collected < required) {
+        throw new AppError(`Signatures carry weight ${collected}; ${required} is required`, {
+          code: "INSUFFICIENT_SIGNATURES",
+          status: 409,
+          details: { collectedWeight: collected, requiredWeight: required },
+        });
+      }
+      const result = await stellar.submitCosigned(row.xdr);
+      // Mark submitted for a landed or in-flight (504) envelope; a failed
+      // submission throws above and leaves the row as it was.
+      const updated = await inAccountScope(row.account, (scoped) =>
+        scoped.update(row.id, { xdr: row.xdr, collectedSigners: signers, status: "submitted" })
+      );
+      res.status("status" in result ? 202 : 200).json({ ...view(updated, account), submission: result });
+    } catch (err) {
+      next(err);
+    }
+  });
 
   router.delete("/:id", async (req, res, next) => {
     try {

@@ -497,6 +497,13 @@ export const ROUTE_AUTHZ_POLICY: readonly RouteAuthzEntry[] = [
     }),
   },
   {
+    method: "POST",
+    path: "/api/v1/pending-txs/:id/submit",
+    authzClass: "authenticated-signer-scoped",
+    rationale: "Only on-chain signers of the pending tx's account may submit it once the threshold is met.",
+    buildRequest: (ctx) => ({ path: `/api/v1/pending-txs/${ctx.alicePendingTxId}/submit` }),
+  },
+  {
     method: "DELETE",
     path: "/api/v1/pending-txs/:id",
     authzClass: "authenticated-signer-scoped",

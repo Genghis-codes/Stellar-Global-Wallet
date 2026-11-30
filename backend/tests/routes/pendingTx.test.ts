@@ -58,13 +58,13 @@ function unsignedPayment() {
     .build();
 }
 
-function setup() {
+function setup(submitCosigned: jest.Mock = jest.fn(async () => ({ hash: "h", ledger: 3, successful: true }))) {
   const store = new MemoryStore();
   const app = express();
   app.use(express.json());
   app.use(
     "/api/v1/pending-txs",
-    createPendingTxRouter({ getAccountThresholds: async () => thresholds } as any, store, passphrase)
+    createPendingTxRouter({ getAccountThresholds: async () => thresholds, submitCosigned } as any, store, passphrase)
   );
   app.use(errorHandler);
   return { app, store };
@@ -161,5 +161,70 @@ describe("pending multisig transactions (#74)", () => {
       .delete(`/api/v1/pending-txs/${created.body.id}`)
       .set("x-test-sub", owner.publicKey());
     expect(ok.body.status).toBe("cancelled");
+  });
+
+  describe("POST /:id/submit", () => {
+    async function create(app: express.Express, ...signers: Keypair[]) {
+      const tx = unsignedPayment();
+      signers.forEach((kp) => tx.sign(kp));
+      const res = await request(app)
+        .post("/api/v1/pending-txs")
+        .set("x-test-sub", owner.publicKey())
+        .send({ xdr: tx.toXDR() });
+      return res.body;
+    }
+
+    it("lets any co-signer submit a ready transaction and marks it submitted", async () => {
+      const submit = jest.fn(async () => ({ hash: "h", ledger: 3, successful: true }));
+      const { app, store } = setup(submit);
+      const created = await create(app, owner, cosigner);
+      expect(created.status).toBe("ready");
+
+      const res = await request(app)
+        .post(`/api/v1/pending-txs/${created.id}/submit`)
+        .set("x-test-sub", cosigner.publicKey())
+        .expect(200);
+      expect(res.body.status).toBe("submitted");
+      expect(res.body.submission).toEqual({ hash: "h", ledger: 3, successful: true });
+      expect(submit).toHaveBeenCalledWith(created.xdr);
+      expect(store.rows.get(created.id)?.status).toBe("submitted");
+
+      const again = await request(app)
+        .post(`/api/v1/pending-txs/${created.id}/submit`)
+        .set("x-test-sub", owner.publicKey())
+        .expect(409);
+      expect(again.body.error.code).toBe("TX_ALREADY_SUBMITTED");
+    });
+
+    it("refuses to submit below the threshold", async () => {
+      const submit = jest.fn();
+      const { app } = setup(submit);
+      const created = await create(app, owner);
+      const res = await request(app)
+        .post(`/api/v1/pending-txs/${created.id}/submit`)
+        .set("x-test-sub", owner.publicKey())
+        .expect(409);
+      expect(res.body.error.code).toBe("INSUFFICIENT_SIGNATURES");
+      expect(submit).not.toHaveBeenCalled();
+    });
+
+    it("keeps the row ready when Horizon rejects it", async () => {
+      const { app, store } = setup(jest.fn(async () => Promise.reject(new Error("boom"))));
+      const created = await create(app, owner, cosigner);
+      await request(app)
+        .post(`/api/v1/pending-txs/${created.id}/submit`)
+        .set("x-test-sub", owner.publicKey())
+        .expect(500);
+      expect(store.rows.get(created.id)?.status).toBe("ready");
+    });
+
+    it("hides the transaction from non-signers", async () => {
+      const { app } = setup();
+      const created = await create(app, owner, cosigner);
+      await request(app)
+        .post(`/api/v1/pending-txs/${created.id}/submit`)
+        .set("x-test-sub", outsider.publicKey())
+        .expect(403);
+    });
   });
 });
