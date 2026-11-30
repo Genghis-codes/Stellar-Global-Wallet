@@ -67,4 +67,31 @@ describe("GET /api/v1/account/:publicKey/payments", () => {
   it("rejects an invalid public key with 400", async () => {
     await request(app).get("/api/v1/account/not-a-key/payments").expect(400);
   });
+
+  it("passes type/asset/direction/date filters to the service", async () => {
+    await request(app)
+      .get(
+        `/api/v1/account/${G_ADDRESS}/payments?type=payment,path_payment_strict_send&asset=XLM&direction=in&since=2026-01-01T00:00:00Z&until=2026-02-01T00:00:00Z`
+      )
+      .expect(200);
+    const options = getPaymentHistoryMock.mock.calls.at(-1)[1];
+    expect(options.filters).toEqual({
+      types: ["payment", "path_payment_strict_send"],
+      assets: [{ kind: "native" }],
+      directions: ["in"],
+      since: new Date("2026-01-01T00:00:00Z"),
+      until: new Date("2026-02-01T00:00:00Z"),
+    });
+  });
+
+  it.each([
+    ["type=offer", "type"],
+    ["direction=sideways", "direction"],
+    ["asset=USDC:GNOPE", "asset"],
+    ["since=yesterday", "since"],
+    ["since=2026-02-01T00:00:00Z&until=2026-01-01T00:00:00Z", "until"],
+  ])("rejects an invalid filter (%s)", async (qs, path) => {
+    const res = await request(app).get(`/api/v1/account/${G_ADDRESS}/payments?${qs}`).expect(400);
+    expect(res.body.error.details).toContainEqual(expect.objectContaining({ path }));
+  });
 });

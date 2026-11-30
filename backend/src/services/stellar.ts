@@ -29,6 +29,13 @@ import {
 import type { TransactionDetail, TransactionSummary } from "@stellar-global-wallet/types";
 import { fromStroops, toStroops } from "../utils/stroops";
 import type { SubmissionTracker, SubmittedEnvelope } from "./submissionTracker";
+import {
+  hasPaymentFilters,
+  paymentDirection,
+  scanPayments,
+  type PaymentDirection,
+  type PaymentFilters,
+} from "./paymentFilters";
 import { isGAddress } from "../utils/stellarAddress";
 import { DEFAULT_SLIPPAGE_BPS, maxSendAfterSlippage, minReceiveAfterSlippage } from "../utils/slippage";
 import { assetKey, computePaymentFlags, parseVerifiedAssetsList, PaymentFlag } from "./paymentFlags";
@@ -98,6 +105,18 @@ export interface PaymentHistoryItem {
   flags: PaymentFlag[];
   /** Horizon paging token for this record; pass it back as `cursor`. */
   pagingToken?: string;
+  /** Relative to the requested account. */
+  direction?: PaymentDirection;
+  memoType?: string;
+  /** Fee the parent transaction paid, in stroops. */
+  feeCharged?: string;
+  successful?: boolean;
+  ledger?: number;
+  /** Path payments: what the sender spent. */
+  sourceAmount?: string;
+  sourceAssetType?: string;
+  sourceAssetCode?: string;
+  sourceAssetIssuer?: string;
 }
 
 /**
@@ -439,15 +458,42 @@ export class StellarService {
    */
   async getPaymentHistory(
     publicKey: string,
-    options?: { limit?: number; cursor?: string }
+    options?: { limit?: number; cursor?: string; filters?: PaymentFilters }
   ): Promise<{
     payments: PaymentHistoryItem[];
     next: string | undefined;
     hasMore: boolean;
+    scanCapped?: boolean;
   }> {
     const limit = options?.limit ?? 20;
     const cursor = options?.cursor;
 
+    if (hasPaymentFilters(options?.filters)) {
+      const result = await scanPayments((c, size) => this.fetchPaymentPage(publicKey, c, size), {
+        account: publicKey,
+        limit,
+        cursor,
+        filters: options!.filters!,
+        scanCap: config.HISTORY_SCAN_CAP,
+      });
+      return { payments: result.items, next: result.next, hasMore: result.hasMore, scanCapped: result.scanCapped };
+    }
+
+    const payments = await this.fetchPaymentPage(publicKey, cursor, limit);
+    const last = payments[payments.length - 1];
+    return {
+      payments,
+      next: last ? last.pagingToken : undefined,
+      hasMore: payments.length === limit,
+    };
+  }
+
+  /** One page of Horizon /payments for `publicKey`, mapped with full details. */
+  private async fetchPaymentPage(
+    publicKey: string,
+    cursor: string | undefined,
+    limit: number
+  ): Promise<PaymentHistoryItem[]> {
     let builder = this.server
       .payments()
       .forAccount(publicKey)
@@ -469,27 +515,53 @@ export class StellarService {
       ...parseVerifiedAssetsList(config.VERIFIED_ASSETS),
     ]);
 
-    const payments: PaymentHistoryItem[] = await Promise.all(
+    return Promise.all(
       records.map(async (op) => {
-        // Only payment-shaped operations carry a single amount+asset;
-        // everything else (create_account, account_merge, ...) still shows
-        // up in the feed but without these fields — see PaymentHistoryItem.
-        const amount = "amount" in op ? op.amount : undefined;
-        const assetType = "asset_type" in op ? op.asset_type : undefined;
-        const assetCode = "asset_code" in op ? op.asset_code : undefined;
-        const assetIssuer = "asset_issuer" in op ? op.asset_issuer : undefined;
-        const from = "from" in op ? op.from : undefined;
-        const to = "to" in op ? op.to : undefined;
+        const raw = op as unknown as Record<string, string | undefined>;
+        // Every payment-like operation is normalised to from/to/amount/asset:
+        // create_account (funder -> account, starting_balance in XLM) and
+        // account_merge (account -> into) carry those under other names.
+        let from = raw.from;
+        let to = raw.to;
+        let amount = raw.amount;
+        let assetType = raw.asset_type;
+        let assetCode = raw.asset_code;
+        let assetIssuer = raw.asset_issuer;
+        if (op.type === "create_account") {
+          from = raw.funder;
+          to = raw.account;
+          amount = raw.starting_balance;
+          assetType = "native";
+        } else if (op.type === "account_merge") {
+          from = raw.account;
+          to = raw.into;
+          assetType = "native";
+        }
 
         // Joined above, so this resolves from the already-fetched response
         // rather than making a second Horizon request per item.
         let memo: string | undefined;
+        let memoType: string | undefined;
+        let fee: string | undefined;
+        let successful: boolean | undefined;
+        let ledger: number | undefined;
         try {
           const transaction = validateHorizonJoinedTransaction(
             await op.transaction(),
             this.maxResponseBytes
-          );
+          ) as unknown as {
+            memo?: string;
+            memo_type?: string;
+            fee_charged?: string | number;
+            successful?: boolean;
+            ledger_attr?: number;
+            ledger?: number;
+          };
           memo = transaction.memo;
+          memoType = transaction.memo_type;
+          fee = transaction.fee_charged !== undefined ? String(transaction.fee_charged) : undefined;
+          successful = transaction.successful;
+          ledger = transaction.ledger_attr ?? (typeof transaction.ledger === "number" ? transaction.ledger : undefined);
         } catch (err) {
           if (isUpstreamValidationFailure(err)) {
             throw err;
@@ -502,7 +574,7 @@ export class StellarService {
           { dustThreshold, verifiedAssets }
         );
 
-        return {
+        const item: PaymentHistoryItem = {
           id: op.id,
           pagingToken: op.paging_token,
           type: op.type,
@@ -516,16 +588,21 @@ export class StellarService {
           assetIssuer,
           memo,
           flags,
+          direction: paymentDirection({ from, to }, publicKey),
         };
+        if (memoType !== undefined) item.memoType = memoType;
+        if (fee !== undefined) item.feeCharged = fee;
+        if (successful !== undefined) item.successful = successful;
+        if (ledger !== undefined) item.ledger = ledger;
+        if (raw.source_amount !== undefined) {
+          item.sourceAmount = raw.source_amount;
+          item.sourceAssetType = raw.source_asset_type;
+          item.sourceAssetCode = raw.source_asset_code;
+          item.sourceAssetIssuer = raw.source_asset_issuer;
+        }
+        return item;
       })
     );
-
-    const lastRecord = records[records.length - 1];
-    return {
-      payments,
-      next: lastRecord ? lastRecord.paging_token : undefined,
-      hasMore: records.length === limit,
-    };
   }
 
   /**

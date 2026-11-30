@@ -1,6 +1,7 @@
 import * as StellarSdk from "@stellar/stellar-sdk";
 import { config } from "../config";
-import { StellarService } from "./stellar";
+import type { PaymentHistoryItem, StellarService } from "./stellar";
+import type { PaymentFilters } from "./paymentFilters";
 import { pool } from "../db";
 import { metrics } from "./metrics";
 
@@ -34,6 +35,8 @@ export interface ClaimableBalancePredicateSummary {
   /** Human-readable reason for the current state. */
   reason: string;
 }
+
+export type ActivitySource = "payment" | "contract_event";
 
 export interface ActivityFeedResponse {
   items: UnifiedActivityItem[];
@@ -74,6 +77,10 @@ export function decodeCompositeCursor(cursorStr?: string): CompositeCursor | nul
         opIndex: parsed.opIndex,
         source: parsed.source,
       };
+    }
+    // Older clients hold { horizonCursor, eventId } cursors: resume Horizon.
+    if (typeof parsed.horizonCursor === "string") {
+      return { ledger: 0, txIndex: 0, opIndex: 0, source: parsed.horizonCursor };
     }
     return null;
   } catch {
@@ -272,7 +279,7 @@ const LAG_ALERT_THRESHOLD = 100;
 const HORIZON_CACHE_TTL_MS = 60_000; // 60 seconds
 const horizonCache = new Map<
   string,
-  { items: Array<{ id: string; pagingToken: string; createdAt: string; cursor: string }>; expiry: number }
+  { items: Array<PaymentHistoryItem & { pagingToken: string; cursor: string }>; hasMore: boolean; expiry: number }
 >();
 
 /**
@@ -1018,40 +1025,41 @@ async function fetchHorizonPayments(
   stellar: StellarService,
   publicKey: string,
   limit: number,
-  cursor?: string
-): Promise<Array<{ id: string; pagingToken: string; createdAt: string; cursor: string }>> {
-  const cacheKey = `${publicKey}:${limit}:${cursor || "none"}`;
+  cursor?: string,
+  filters?: PaymentFilters
+): Promise<{ items: Array<PaymentHistoryItem & { pagingToken: string; cursor: string }>; hasMore: boolean }> {
+  const cacheKey = `${publicKey}:${limit}:${cursor || "none"}:${filters ? JSON.stringify(filters) : ""}`;
   const cached = horizonCache.get(cacheKey);
   const now = Date.now();
 
   if (cached && now < cached.expiry) {
-    console.log(`[activity-feed] Horizon cache HIT for ${publicKey}`);
-    return cached.items;
+    return { items: cached.items, hasMore: cached.hasMore };
   }
 
   try {
     const result = await stellar.getPaymentHistory(publicKey, {
       limit,
       cursor,
+      ...(filters ? { filters } : {}),
     });
 
     const items = result.payments.map((p) => ({
-      id: p.id,
+      ...p,
       pagingToken: p.pagingToken || p.id,
-      createdAt: p.createdAt,
       cursor: p.pagingToken || p.id, // Opaque cursor to pass through
     }));
 
     // Cache the results
     horizonCache.set(cacheKey, {
       items,
+      hasMore: result.hasMore,
       expiry: now + HORIZON_CACHE_TTL_MS,
     });
 
-    return items;
+    return { items, hasMore: result.hasMore };
   } catch (err) {
     console.warn(`[activity-feed] Failed to fetch Horizon payments: ${err}`);
-    return [];
+    return { items: [], hasMore: false };
   }
 }
 
@@ -1063,7 +1071,8 @@ async function mergeAndPaginate(
   publicKey: string,
   limit: number,
   cursor?: CompositeCursor,
-  stellar?: StellarService
+  stellar?: StellarService,
+  options: { filters?: PaymentFilters; source?: ActivitySource } = {}
 ): Promise<{
   items: UnifiedActivityItem[];
   nextCursor: CompositeCursor | null;
@@ -1073,28 +1082,40 @@ async function mergeAndPaginate(
   const seen = new Set<string>();
 
   // Fetch from both sources
-  const horizonItems = stellar
-    ? await fetchHorizonPayments(stellar, publicKey, limit * 2, cursor?.source)
+  const { filters, source } = options;
+  // type/asset/direction describe payments: contract events never match them.
+  const paymentOnly = Boolean(filters?.types?.length || filters?.assets?.length || filters?.directions?.length);
+  const wantPayments = source !== "contract_event";
+  const wantEvents = source !== "payment" && !paymentOnly;
+
+  const horizon = stellar && wantPayments
+    ? await fetchHorizonPayments(stellar, publicKey, limit, cursor?.source, filters)
+    : { items: [], hasMore: false };
+  const horizonItems = horizon.items;
+
+  const eventItems = wantEvents
+    ? (await fetchContractEventsFromDB(publicKey, limit * 2, cursor?.source)).filter((item) => {
+        const t = Date.parse(item.timestamp);
+        if (filters?.since && t < filters.since.getTime()) return false;
+        if (filters?.until && t >= filters.until.getTime()) return false;
+        return true;
+      })
     : [];
 
-  const eventItems = await fetchContractEventsFromDB(
-    publicKey,
-    limit * 2,
-    cursor?.source
-  );
-
-  // Combine items from both sources
+  // Combine items from both sources. Payment items carry the full payment
+  // (from/to/amount/asset/memo/direction/fee/flags...) so clients can render
+  // them without a second request.
   const combined = [
-    ...horizonItems.map((item) => ({
-      ...item,
-      source: "payment" as const,
-      type: "payment",
-      timestamp: item.createdAt,
-      details: {
+    ...horizonItems.map((item) => {
+      const { cursor: itemCursor, ...payment } = item;
+      return {
         id: item.id,
-        cursor: item.cursor,
-      },
-    })),
+        source: "payment" as const,
+        type: item.type || "payment",
+        timestamp: item.createdAt,
+        details: { ...payment, cursor: itemCursor } as Record<string, unknown>,
+      };
+    }),
     ...eventItems,
   ];
 
@@ -1119,8 +1140,10 @@ async function mergeAndPaginate(
   const pageItems = allItems.slice(0, limit);
 
   // Determine next cursor
+  // More exists when this merge overflowed the page, or Horizon has older payments.
+  const hasMore = allItems.length > limit || horizon.hasMore;
   let nextCursor: CompositeCursor | null = null;
-  if (pageItems.length > 0 && allItems.length > limit) {
+  if (pageItems.length > 0 && hasMore) {
     const lastItem = pageItems[pageItems.length - 1];
     nextCursor = {
       ledger: 0,
@@ -1129,8 +1152,6 @@ async function mergeAndPaginate(
       source: (lastItem.details as { cursor?: string }).cursor || lastItem.id,
     };
   }
-
-  const hasMore = allItems.length > limit;
 
   return {
     items: pageItems,
@@ -1150,13 +1171,20 @@ export async function getUnifiedActivityFeed(params: {
   limit?: number;
   cursor?: string;
   stellar: StellarService;
+  /** Payment filters; type/asset/direction also drop contract events. */
+  filters?: PaymentFilters;
+  /** Restrict to one source. */
+  source?: ActivitySource;
 }): Promise<ActivityFeedResponse> {
   const { publicKey, limit = 20, cursor, stellar } = params;
 
   // Decode the composite cursor
   const compositeCursor = decodeCompositeCursor(cursor);
 
-  const result = await mergeAndPaginate(publicKey, limit, compositeCursor ?? undefined, stellar);
+  const result = await mergeAndPaginate(publicKey, limit, compositeCursor ?? undefined, stellar, {
+    filters: params.filters,
+    source: params.source,
+  });
 
   // Transform items to the expected format
   const transformed = result.items.map((item) => ({

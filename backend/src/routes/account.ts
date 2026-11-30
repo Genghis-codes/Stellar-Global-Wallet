@@ -13,6 +13,14 @@ import { computeMultisigInfo, computeReserveBreakdown, spendableBalance } from "
 import { MAX_EXPORT_RANGE_MS, streamTransactionCsv } from "../services/transactionExport";
 import { buildAccountClose, buildClaimableBalanceClaim, buildClaimableBalanceReclaim, listClaimableBalances } from "../services/claimableBalances";
 import { isValidClaimableBalanceId } from "../utils/claimableBalanceId";
+import { hasPaymentFilters } from "../services/paymentFilters";
+import {
+  parsePaymentFilters,
+  validateAssetFilter,
+  validateDateRange,
+  validatePaymentDirectionFilter,
+  validatePaymentTypeFilter,
+} from "../validation/historyQuery";
 
 // #24 — shared cursor pagination contract. `cursor` is an opaque paging token
 // (e.g. a Horizon cursor) that is passed through untouched; `limit` is capped
@@ -56,6 +64,20 @@ export function parsePageQuery(raw: { cursor?: unknown; limit?: unknown }): Page
   const cursor = typeof raw.cursor === "string" && raw.cursor.length > 0 ? raw.cursor : undefined;
   return { cursor, limit };
 }
+
+/** type / asset / direction / since / until query filters (payments, activity). */
+const paymentFilterValidators = [
+  query("type").optional().custom(validatePaymentTypeFilter),
+  query("asset").optional().custom(validateAssetFilter),
+  query("direction").optional().custom(validatePaymentDirectionFilter),
+  query("since").optional().isISO8601({ strict: true }).withMessage("since must be an ISO-8601 date"),
+  query("until")
+    .optional()
+    .isISO8601({ strict: true })
+    .withMessage("until must be an ISO-8601 date")
+    .bail()
+    .custom((until: unknown, meta: { req: { query?: Record<string, unknown> } }) => validateDateRange(until, meta.req.query?.since)),
+];
 
 export function createAccountRouter(stellar: StellarService): Router {
   const accountRouter = Router();
@@ -235,6 +257,7 @@ export function createAccountRouter(stellar: StellarService): Router {
       .isInt({ min: 1, max: MAX_PAGE_LIMIT })
       .withMessage("limit must be an integer between 1 and 100")
       .toInt(),
+    ...paymentFilterValidators,
     async (req, res, next) => {
       try {
         assertValidRequest(req);
@@ -242,13 +265,16 @@ export function createAccountRouter(stellar: StellarService): Router {
           cursor: req.query.cursor,
           limit: req.query.limit,
         });
+        const filters = parsePaymentFilters(req.query as Record<string, unknown>);
         const result = await stellar.getPaymentHistory(req.params.publicKey, {
           limit: limit ?? DEFAULT_PAGE_LIMIT,
           cursor,
+          ...(hasPaymentFilters(filters) ? { filters } : {}),
         });
         const page = paginate(result.payments, result.next);
         res.json({
           ...page,
+          ...(result.scanCapped ? { scanCapped: true } : {}),
           // @deprecated — use `items` + `nextCursor`. Kept for one version.
           payments: page.items,
           next: result.next,
@@ -374,14 +400,22 @@ export function createAccountRouter(stellar: StellarService): Router {
       .isInt({ min: 1, max: MAX_PAGE_LIMIT })
       .withMessage("limit must be an integer between 1 and 100")
       .toInt(),
+    ...paymentFilterValidators,
+    query("source")
+      .optional()
+      .isIn(["payment", "contract_event"])
+      .withMessage('source must be "payment" or "contract_event"'),
     async (req, res, next) => {
       try {
         assertValidRequest(req);
+        const filters = parsePaymentFilters(req.query as Record<string, unknown>);
         const result = await getUnifiedActivityFeed({
           stellar,
           publicKey: req.params.publicKey,
           limit: (req.query.limit as number | undefined) ?? DEFAULT_PAGE_LIMIT,
           cursor: req.query.cursor as string | undefined,
+          ...(hasPaymentFilters(filters) ? { filters } : {}),
+          ...(req.query.source ? { source: req.query.source as "payment" | "contract_event" } : {}),
         });
         res.json(result);
       } catch (err) {

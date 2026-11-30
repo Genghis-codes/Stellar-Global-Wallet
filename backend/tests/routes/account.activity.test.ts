@@ -124,4 +124,51 @@ describe("GET /api/v1/account/:publicKey/activity (issue #79)", () => {
     await request(app).get("/api/v1/account/invalid-key/activity").expect(400);
     expect(stellar.getPaymentHistory).not.toHaveBeenCalled();
   });
+
+  it("returns full payment details and forwards filters", async () => {
+    const payment = {
+      id: "pay-f",
+      pagingToken: "pt-f",
+      type: "payment",
+      transactionHash: "txF",
+      createdAt: "2026-10-18T12:00:00Z",
+      from: "GFROM",
+      to: VALID_G_ADDRESS,
+      amount: "7.5",
+      assetType: "native",
+      memo: "rent",
+      direction: "in",
+      flags: [],
+    };
+    const stellar = {
+      getPaymentHistory: jest.fn().mockResolvedValue({ payments: [payment], next: undefined, hasMore: false }),
+    } as unknown as StellarService;
+    const app = createApp(stellar);
+
+    const res = await request(app)
+      .get(`/api/v1/account/${VALID_G_ADDRESS}/activity?asset=XLM&direction=in&type=payment`)
+      .expect(200);
+    expect(res.body.items[0].details).toMatchObject({
+      from: "GFROM",
+      to: VALID_G_ADDRESS,
+      amount: "7.5",
+      memo: "rent",
+      direction: "in",
+      transactionHash: "txF",
+    });
+    const options = (stellar.getPaymentHistory as jest.Mock).mock.calls[0][1];
+    expect(options.filters).toEqual({ assets: [{ kind: "native" }], directions: ["in"], types: ["payment"] });
+  });
+
+  it("skips payments when source=contract_event", async () => {
+    const stellar = { getPaymentHistory: jest.fn() } as unknown as StellarService;
+    const app = createApp(stellar);
+    await request(app).get(`/api/v1/account/${VALID_G_ADDRESS}/activity?source=contract_event`).expect(200);
+    expect(stellar.getPaymentHistory).not.toHaveBeenCalled();
+  });
+
+  it("rejects an unknown source", async () => {
+    const stellar = { getPaymentHistory: jest.fn() } as unknown as StellarService;
+    await request(createApp(stellar)).get(`/api/v1/account/${VALID_G_ADDRESS}/activity?source=x`).expect(400);
+  });
 });
