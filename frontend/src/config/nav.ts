@@ -2,6 +2,7 @@ import type { ComponentType, SVGProps } from "react";
 import type { MessageKey } from "@/lib/i18n";
 import {
   ActivityIcon,
+  ChartIcon,
   CoinsIcon,
   GiftIcon,
   HomeIcon,
@@ -39,6 +40,7 @@ export const NAV_ITEMS: NavItem[] = [
   { href: "/receive", label: "Receive", labelKey: "nav.receive", icon: ReceiveIcon, match: ["/pay"] },
   { href: "/swap", label: "Swap", labelKey: "nav.swap", icon: SwapIcon },
   { href: "/activity", label: "Activity", labelKey: "nav.activity", icon: ActivityIcon },
+  { href: "/insights", label: "Insights", labelKey: "nav.insights", icon: ChartIcon },
   { href: "/assets", label: "Assets", labelKey: "nav.assets", icon: CoinsIcon },
   { href: "/claimable", label: "Claimable", labelKey: "nav.claimable", icon: GiftIcon },
   { href: "/contacts", label: "Contacts", labelKey: "nav.contacts", icon: UsersIcon },
