@@ -40,7 +40,7 @@ describe("GlobeWalletContract.buildRecordSpend (issue #4)", () => {
       sourcePublicKey: user,
       args: [
         StellarSdk.nativeToScVal(user, { type: "address" }),
-        StellarSdk.nativeToScVal("XLM", { type: "string" }),
+        StellarSdk.nativeToScVal(StellarSdk.Asset.native().contractId(process.env.SOROBAN_NETWORK_PASSPHRASE as string), { type: "address" }),
         StellarSdk.nativeToScVal(500000n, { type: "i128" }),
       ],
     });
@@ -54,6 +54,7 @@ describe("GlobeWalletContract.buildRecordSpend (issue #4)", () => {
     await new GlobeWalletContract(new SorobanService()).buildRecordSpend({
       userPublicKey: StellarSdk.Keypair.random().publicKey(),
       assetCode: "USDC",
+      assetIssuer: StellarSdk.Keypair.random().publicKey(),
       amount,
     });
 

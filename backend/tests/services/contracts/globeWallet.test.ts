@@ -42,7 +42,7 @@ describe("GlobeWalletContract.getAssets", () => {
 describe("GlobeWalletContract.recordSpend", () => {
   afterEach(() => jest.restoreAllMocks());
 
-  it("encodes user/asset_code/amount as address/string/i128 ScVals signed by the user's own key", async () => {
+  it("encodes user/token/amount as address/address(SAC)/i128 ScVals signed by the user's own key", async () => {
     const invokeSpy = jest
       .spyOn(SorobanService.prototype, "invoke")
       .mockResolvedValue({ result: null, hash: "deadbeef", ledger: 42 });
@@ -64,7 +64,7 @@ describe("GlobeWalletContract.recordSpend", () => {
       sourceSecretKey: userKeypair.secret(),
       args: [
         StellarSdk.nativeToScVal(userKeypair.publicKey(), { type: "address" }),
-        StellarSdk.nativeToScVal("XLM", { type: "string" }),
+        StellarSdk.nativeToScVal(StellarSdk.Asset.native().contractId(process.env.SOROBAN_NETWORK_PASSPHRASE as string), { type: "address" }),
         StellarSdk.nativeToScVal(500000n, { type: "i128" }),
       ],
     });

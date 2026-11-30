@@ -1,5 +1,5 @@
 import { Router } from "express";
-import { body, param } from "express-validator";
+import { body, param, query } from "express-validator";
 import * as StellarSdk from "@stellar/stellar-sdk";
 import { config } from "../config";
 import { assertValidRequest, rejectUnknownBodyFields } from "../middleware/requestValidation";
@@ -73,10 +73,15 @@ export function createContractRouter(globeWallet: GlobeWalletContract): Router {
     param("assetCode")
       .matches(/^[A-Za-z0-9]{1,12}$/)
       .withMessage("must be a 1-12 character alphanumeric asset code"),
+    query("issuer").optional().custom(isGAddress).withMessage(publicKeyMessage),
     async (req, res, next) => {
       try {
         assertValidRequest(req);
-        const allowance = await globeWallet.getSpendAllowance(req.params.publicKey, req.params.assetCode);
+        const allowance = await globeWallet.getSpendAllowance(
+          req.params.publicKey,
+          req.params.assetCode,
+          (req.query.issuer as string | undefined) ?? null
+        );
         res.json(allowance);
       } catch (err) {
         next(err);
@@ -351,20 +356,23 @@ export function createContractRouter(globeWallet: GlobeWalletContract): Router {
   // #7 — `limit` is a decimal asset amount; zero means unlimited in the contract.
   contractRouter.post(
     "/wallet/spend-limit/build",
-    rejectUnknownBodyFields(["user", "assetCode", "limit"]),
+    rejectUnknownBodyFields(["user", "assetCode", "assetIssuer", "limit"]),
     body("user").isLength({ min: 56, max: 56 }).bail().custom(isGAddress).withMessage(publicKeyMessage),
     body("assetCode")
       .isString()
       .matches(/^[A-Za-z0-9]{1,12}$/)
       .withMessage("must be a 1-12 character alphanumeric asset code"),
+    body("assetIssuer").optional().custom(isGAddress).withMessage(publicKeyMessage),
     body("limit")
       .custom(isValidSpendLimit)
       .withMessage("limit must be a non-negative decimal string with up to 7 decimal places that fits an i128"),
     async (req, res, next) => {
       try {
         assertValidRequest(req);
-        const { user, assetCode, limit } = req.body;
-        res.json(await globeWallet.buildSetSpendLimitTx({ user, assetCode, limit: toStroops(limit).toString() }));
+        const { user, assetCode, assetIssuer, limit } = req.body;
+        res.json(
+          await globeWallet.buildSetSpendLimitTx({ user, assetCode, assetIssuer, limit: toStroops(limit).toString() })
+        );
       } catch (err) {
         next(err);
       }
@@ -442,20 +450,21 @@ export function createContractRouter(globeWallet: GlobeWalletContract): Router {
   // sign, instead of taking `userSecretKey` like POST /wallet/spend.
   contractRouter.post(
     "/wallet/spend/build",
-    rejectUnknownBodyFields(["userPublicKey", "assetCode", "amount"]),
+    rejectUnknownBodyFields(["userPublicKey", "assetCode", "assetIssuer", "amount"]),
     body("userPublicKey").custom(isValidAccountId).withMessage(publicKeyMessage),
     body("assetCode")
       .isString()
       .matches(/^[A-Za-z0-9]{1,12}$/)
       .withMessage("must be a 1-12 character alphanumeric asset code"),
+    body("assetIssuer").optional().custom(isGAddress).withMessage(publicKeyMessage),
     body("amount")
       .custom(isValidSpendAmount)
       .withMessage("amount must be a positive integer string in the asset's smallest unit (stroops)"),
     async (req, res, next) => {
       try {
         assertValidRequest(req);
-        const { userPublicKey, assetCode, amount } = req.body;
-        res.json(await globeWallet.buildRecordSpend({ userPublicKey, assetCode, amount }));
+        const { userPublicKey, assetCode, assetIssuer, amount } = req.body;
+        res.json(await globeWallet.buildRecordSpend({ userPublicKey, assetCode, assetIssuer, amount }));
       } catch (err) {
         next(err);
       }

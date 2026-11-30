@@ -9,6 +9,7 @@ import {
   SorobanTransactionError,
 } from "../sorobanErrors";
 import type { SubmitSignedPending, SubmitSignedResult } from "../transactionEnvelope";
+import { deriveSacContractId } from "./sacVerification";
 import { describeGlobeWalletError, extractContractErrorCode, getGlobeWalletApiCode } from "./globeWalletErrors";
 import type {
   AssetInfo,
@@ -183,6 +184,35 @@ export class GlobeWalletContract {
     );
   }
 
+  /**
+   * The contract keys spend limits by the token's contract address (its
+   * Stellar Asset Contract), not by an asset-code string. Resolve:
+   *   - a C... contract id -> itself
+   *   - "XLM" without issuer -> the native SAC
+   *   - code + issuer -> that asset's SAC
+   *   - code alone -> the SAC of the matching asset on the user's whitelist
+   */
+  async resolveTokenId(userPublicKey: string, assetCode: string, assetIssuer?: string | null): Promise<string> {
+    if (StellarSdk.StrKey.isValidContract(assetCode)) return assetCode;
+    const passphrase = config.SOROBAN_NETWORK_PASSPHRASE;
+    if (assetIssuer) {
+      if (!StellarSdk.StrKey.isValidEd25519PublicKey(assetIssuer)) {
+        throw new AppError("assetIssuer must be a valid G... address", { code: "VALIDATION_ERROR", status: 400 });
+      }
+      return deriveSacContractId(assetCode, assetIssuer, passphrase);
+    }
+    if (assetCode.toUpperCase() === "XLM") return deriveSacContractId("XLM", null, passphrase);
+    const assets = await this.getAssets(userPublicKey);
+    const match = assets.find((a) => a.code.toUpperCase() === assetCode.toUpperCase() && a.issuer);
+    if (!match) {
+      throw new AppError(
+        `${assetCode} is not on this wallet's asset list; pass assetIssuer (or the token contract id) to identify it`,
+        { code: "ASSET_ISSUER_NOT_FOUND", status: 400 }
+      );
+    }
+    return deriveSacContractId(match.code, match.issuer as string, passphrase);
+  }
+
   /** Builds unsigned XDR for registering a wallet asset (#8). */
   async buildAddAssetTx(params: {
     user: string;
@@ -337,8 +367,13 @@ export class GlobeWalletContract {
    * Read-only: daily limit, spent-today and remaining for one asset (#50).
    * Window bounds come from the contract's own ledger-time calculation.
    */
-  async getSpendAllowance(userPublicKey: string, assetCode: string): Promise<SpendAllowance> {
+  async getSpendAllowance(
+    userPublicKey: string,
+    assetCode: string,
+    assetIssuer?: string | null
+  ): Promise<SpendAllowance> {
     const contractId = this.contractId();
+    const tokenId = await this.resolveTokenId(userPublicKey, assetCode, assetIssuer);
     const raw = await withWalletErrorTranslation(
       this.soroban.simulate<RawSpendAllowance>({
         contractId,
@@ -346,7 +381,7 @@ export class GlobeWalletContract {
         sourcePublicKey: userPublicKey,
         args: [
           StellarSdk.nativeToScVal(userPublicKey, { type: "address" }),
-          StellarSdk.nativeToScVal(assetCode, { type: "string" }),
+          StellarSdk.nativeToScVal(tokenId, { type: "address" }),
         ],
       })
     );
@@ -356,7 +391,9 @@ export class GlobeWalletContract {
   /** {@link getSpendAllowance} for every asset on the user's whitelist (#50). */
   async getSpendAllowances(userPublicKey: string): Promise<SpendAllowance[]> {
     const assets = await this.getAssets(userPublicKey);
-    return Promise.all(assets.map((asset) => this.getSpendAllowance(userPublicKey, asset.code)));
+    return Promise.all(
+      assets.map((asset) => this.getSpendAllowance(userPublicKey, asset.code, asset.issuer ?? null))
+    );
   }
 
   /** Builds unsigned XDR to register a guardian (#5). */
@@ -438,19 +475,21 @@ export class GlobeWalletContract {
   }
 
   /** Builds unsigned XDR to set an asset's daily spend limit (#7). */
-  buildSetSpendLimitTx(params: {
+  async buildSetSpendLimitTx(params: {
     user: string;
     assetCode: string;
+    assetIssuer?: string | null;
     /** Limit in stroops, as a non-negative integer string; zero means unlimited. */
     limit: string;
   }): Promise<PreparedInvocation> {
     const { user, assetCode, limit } = params;
+    const tokenId = await this.resolveTokenId(user, assetCode, params.assetIssuer);
     return this.prepareWalletInvocation({
       method: "set_spend_limit",
       sourcePublicKey: user,
       args: [
         StellarSdk.nativeToScVal(user, { type: "address" }),
-        StellarSdk.nativeToScVal(assetCode, { type: "string" }),
+        StellarSdk.nativeToScVal(tokenId, { type: "address" }),
         StellarSdk.nativeToScVal(BigInt(limit), { type: "i128" }),
       ],
     });
@@ -471,6 +510,7 @@ export class GlobeWalletContract {
     const contractId = this.contractId();
     const { userSecretKey, assetCode, amount } = params;
     const userPublicKey = StellarSdk.Keypair.fromSecret(userSecretKey).publicKey();
+    const tokenId = await this.resolveTokenId(userPublicKey, assetCode);
     return withWalletErrorTranslation(
       this.soroban.invoke<null>({
         contractId,
@@ -478,7 +518,7 @@ export class GlobeWalletContract {
         sourceSecretKey: userSecretKey,
         args: [
           StellarSdk.nativeToScVal(userPublicKey, { type: "address" }),
-          StellarSdk.nativeToScVal(assetCode, { type: "string" }),
+          StellarSdk.nativeToScVal(tokenId, { type: "address" }),
           StellarSdk.nativeToScVal(BigInt(amount), { type: "i128" }),
         ],
       })
@@ -495,16 +535,18 @@ export class GlobeWalletContract {
   async buildRecordSpend(params: {
     userPublicKey: string;
     assetCode: string;
+    assetIssuer?: string | null;
     /** Amount in the asset's smallest unit (stroops), as an integer string. */
     amount: string;
   }): Promise<PreparedInvocation> {
     const { userPublicKey, assetCode, amount } = params;
+    const tokenId = await this.resolveTokenId(userPublicKey, assetCode, params.assetIssuer);
     return this.prepareWalletInvocation({
       method: "record_spend",
       sourcePublicKey: userPublicKey,
       args: [
         StellarSdk.nativeToScVal(userPublicKey, { type: "address" }),
-        StellarSdk.nativeToScVal(assetCode, { type: "string" }),
+        StellarSdk.nativeToScVal(tokenId, { type: "address" }),
         // BigInt, not Number: amounts past 2^53 stroops must survive exactly.
         StellarSdk.nativeToScVal(BigInt(amount), { type: "i128" }),
       ],
