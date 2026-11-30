@@ -9,7 +9,7 @@ import { ActorField, assertSignedXdrAccountMatch, requireAccountMatch } from "..
 import { baseAccountId } from "../services/transactionEnvelope";
 import { deprecated } from "../middleware/deprecated";
 import { isGAddress, publicKeyMessage } from "../utils/stellarAddress";
-import { toStroops } from "../utils/stroops";
+import { fromStroops, toStroops } from "../utils/stroops";
 import { isValidAccountId } from "../validation/historyQuery";
 import { getUpgradeWatcherStatus } from "../services/upgradeWatcher";
 import { shutdownManager } from "../services/shutdown";
@@ -37,6 +37,7 @@ export const CONTRACT_ROUTE_ACTORS: ReadonlyArray<[RegExp, ActorField]> = [
   [/^\/wallet\/recovery\/initiate\/build$/, "guardian"],
   [/^\/admin\/(?:propose|cancel)$/, "currentAdmin"],
   [/^\/admin\/accept$/, "candidate"],
+  [/^\/wallet\/spend-limit\/cancel\/build$/, "caller"],
 ];
 
 export function createContractRouter(globeWallet: GlobeWalletContract): Router {
@@ -92,6 +93,38 @@ export function createContractRouter(globeWallet: GlobeWalletContract): Router {
           (req.query.issuer as string | undefined) ?? null
         );
         res.json(allowance);
+      } catch (err) {
+        next(err);
+      }
+    }
+  );
+
+  // Queued spend-limit increase for one asset (null when none is queued).
+  contractRouter.get(
+    "/wallet/:publicKey/spend-limit/pending/:assetCode",
+    param("publicKey").custom(isGAddress).withMessage(publicKeyMessage),
+    param("assetCode")
+      .matches(/^[A-Za-z0-9]{1,12}$/)
+      .withMessage("must be a 1-12 character alphanumeric asset code"),
+    query("issuer").optional().custom(isGAddress).withMessage(publicKeyMessage),
+    async (req, res, next) => {
+      try {
+        assertValidRequest(req);
+        const { tokenId, pending } = await globeWallet.getPendingSpendLimit(
+          req.params.publicKey,
+          req.params.assetCode,
+          (req.query.issuer as string | undefined) ?? null
+        );
+        res.json({
+          assetCode: req.params.assetCode,
+          tokenId,
+          pending: pending && {
+            limit: fromStroops(BigInt(pending.limit)),
+            limitStroops: pending.limit,
+            unlimited: pending.unlimited,
+            effectiveAt: pending.effectiveAt,
+          },
+        });
       } catch (err) {
         next(err);
       }
@@ -392,6 +425,29 @@ export function createContractRouter(globeWallet: GlobeWalletContract): Router {
         res.json(
           await globeWallet.buildSetSpendLimitTx({ user, assetCode, assetIssuer, limit: toStroops(limit).toString() })
         );
+      } catch (err) {
+        next(err);
+      }
+    }
+  );
+
+  // Queued spend-limit increase: read it, or build its cancellation. Raising
+  // a limit is delayed by the contract, so this is the owner's (or a
+  // guardian's) window to stop an increase they didn't intend.
+  contractRouter.post(
+    "/wallet/spend-limit/cancel/build",
+    rejectUnknownBodyFields(["caller", "user", "assetCode", "assetIssuer"]),
+    body("caller").custom(isGAddress).withMessage(publicKeyMessage),
+    body("user").custom(isGAddress).withMessage(publicKeyMessage),
+    body("assetCode")
+      .isString()
+      .matches(/^[A-Za-z0-9]{1,12}$/)
+      .withMessage("must be a 1-12 character alphanumeric asset code"),
+    body("assetIssuer").optional().custom(isGAddress).withMessage(publicKeyMessage),
+    async (req, res, next) => {
+      try {
+        assertValidRequest(req);
+        res.json(await globeWallet.buildCancelPendingSpendLimitTx(req.body));
       } catch (err) {
         next(err);
       }

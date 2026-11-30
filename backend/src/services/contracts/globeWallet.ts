@@ -725,4 +725,56 @@ export class GlobeWalletContract {
       args: [StellarSdk.nativeToScVal(currentAdmin, { type: "address" })],
     });
   }
+
+  /**
+   * A queued spend-limit increase (#176) for one asset: raised limits only
+   * take effect after a delay, so the owner (or a guardian) can cancel it.
+   */
+  async getPendingSpendLimit(
+    userPublicKey: string,
+    assetCode: string,
+    assetIssuer?: string | null
+  ): Promise<{ tokenId: string; pending: { limit: string; unlimited: boolean; effectiveAt: string } | null }> {
+    const tokenId = await this.resolveTokenId(userPublicKey, assetCode, assetIssuer);
+    const raw = await withWalletErrorTranslation(
+      this.soroban.simulate<{ limit: bigint | number | string; effective_at: bigint | number | string } | null | undefined>({
+        contractId: this.contractId(),
+        method: "pending_spend_limit",
+        sourcePublicKey: userPublicKey,
+        args: [
+          StellarSdk.nativeToScVal(userPublicKey, { type: "address" }),
+          StellarSdk.nativeToScVal(tokenId, { type: "address" }),
+        ],
+      })
+    );
+    if (!raw) return { tokenId, pending: null };
+    const limit = BigInt(raw.limit);
+    return {
+      tokenId,
+      pending: {
+        limit: limit.toString(),
+        unlimited: limit === 0n,
+        effectiveAt: new Date(Number(raw.effective_at) * 1000).toISOString(),
+      },
+    };
+  }
+
+  /** Builds unsigned XDR cancelling a queued spend-limit increase; `caller` is the owner or a guardian. */
+  async buildCancelPendingSpendLimitTx(params: {
+    caller: string;
+    user: string;
+    assetCode: string;
+    assetIssuer?: string | null;
+  }): Promise<PreparedInvocation> {
+    const tokenId = await this.resolveTokenId(params.user, params.assetCode, params.assetIssuer);
+    return this.prepareWalletInvocation({
+      method: "cancel_pending_spend_limit",
+      sourcePublicKey: params.caller,
+      args: [
+        StellarSdk.nativeToScVal(params.caller, { type: "address" }),
+        StellarSdk.nativeToScVal(params.user, { type: "address" }),
+        StellarSdk.nativeToScVal(tokenId, { type: "address" }),
+      ],
+    });
+  }
 }

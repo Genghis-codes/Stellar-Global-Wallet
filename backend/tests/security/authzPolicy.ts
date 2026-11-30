@@ -801,6 +801,15 @@ export const ROUTE_AUTHZ_POLICY: readonly RouteAuthzEntry[] = [
   },
   {
     method: "GET",
+    path: "/api/v1/contract/wallet/:publicKey/spend-limit/pending/:assetCode",
+    authzClass: "public",
+    rationale: "Public Soroban contract read of a queued spend-limit increase.",
+    buildRequest: (ctx) => ({
+      path: `/api/v1/contract/wallet/${ctx.alice.publicKey()}/spend-limit/pending/XLM`,
+    }),
+  },
+  {
+    method: "GET",
     path: "/api/v1/contract/wallet/guardians",
     authzClass: "public",
     rationale: "Public on-chain guardian list.",
@@ -953,6 +962,16 @@ export const ROUTE_AUTHZ_POLICY: readonly RouteAuthzEntry[] = [
     buildRequest: (ctx) => ({
       path: "/api/v1/contract/wallet/spend-limit/build",
       body: { user: ctx.alice.publicKey(), assetCode: "XLM", limit: "100" },
+    }),
+  },
+  {
+    method: "POST",
+    path: "/api/v1/contract/wallet/spend-limit/cancel/build",
+    authzClass: "authenticated-account-scoped",
+    rationale: "Builds unsigned cancel_pending_spend_limit tx; scoped to body.caller (owner or guardian).",
+    buildRequest: (ctx) => ({
+      path: "/api/v1/contract/wallet/spend-limit/cancel/build",
+      body: { caller: ctx.alice.publicKey(), user: ctx.alice.publicKey(), assetCode: "XLM" },
     }),
   },
   {

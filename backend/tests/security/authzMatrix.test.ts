@@ -411,6 +411,8 @@ function createMockGlobeWallet(): GlobeWalletContract {
     buildExecuteRecoveryTx: jest.fn(async () => prepared),
     buildCancelRecoveryTx: jest.fn(async () => prepared),
     buildSetSpendLimitTx: jest.fn(async () => prepared),
+    getPendingSpendLimit: jest.fn(async () => ({ tokenId: "C", pending: null })),
+    buildCancelPendingSpendLimitTx: jest.fn(async () => prepared),
     buildProposeAdminTx: jest.fn(async () => "AAAA"),
     buildAcceptAdminTx: jest.fn(async () => "AAAA"),
     buildCancelAdminTransferTx: jest.fn(async () => "AAAA"),
