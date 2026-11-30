@@ -54,3 +54,21 @@ jobs:
           NEXT_PUBLIC_API_URL: http://localhost:4000
           NEXT_PUBLIC_STELLAR_NETWORK: testnet
         run: npm run build --workspace frontend
+
+      - name: Install Playwright browser
+        run: npx --workspace frontend playwright install --with-deps chromium
+
+      - name: End-to-end smoke tests
+        # Runs against the build above; every backend call is mocked with route interception.
+        env:
+          NEXT_TELEMETRY_DISABLED: "1"
+          E2E_API_URL: http://localhost:4000
+        run: npm run test:e2e --workspace frontend
+
+      - name: Upload Playwright traces
+        if: failure()
+        uses: actions/upload-artifact@v7
+        with:
+          name: playwright-traces
+          path: frontend/test-results/
+          retention-days: 7

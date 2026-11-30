@@ -245,10 +245,23 @@ contract), `validateMemo` (text ≤ 28 UTF-8 bytes, uint64 id, 32-byte hash),
   `// @vitest-environment node` at the top of the file (stellar-base's
   `Uint8Array` checks fail across the jsdom realm).
 
+### End-to-end tests (Playwright)
+
+- `e2e/*.spec.ts` drive a production build (`npm run build`, then
+  `npm run test:e2e` starts `next start` on port 3100). No backend is
+  needed: `e2e/fixtures.ts` intercepts every call to `NEXT_PUBLIC_API_URL`
+  with canned answers, and `signIn(page)` seeds a stored session. Override a
+  route inside a test with `page.route(...)` (the last handler wins).
+- First run: `npx playwright install chromium`, or set
+  `E2E_CHROME_CHANNEL=chrome` to use an installed Google Chrome.
+- Keep these to smoke paths (shell, navigation, a feature's happy path);
+  component behaviour belongs in Vitest.
+
 ### Quality gates
 
 Every commit must pass, from `frontend/`: `npm run lint`, `npm run typecheck`,
-`npm test` and `npm run build`. CI runs the same in `.github/workflows/frontend.yml`.
+`npm test` and `npm run build`. CI runs the same in `.github/workflows/frontend.yml`,
+then the Playwright suite against that build (traces are uploaded on failure).
 After adding dependencies, refresh the root lockfile with npm 10
 (`npx -y npm@10 install` at the repo root).
 
