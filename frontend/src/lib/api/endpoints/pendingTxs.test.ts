@@ -1,7 +1,7 @@
 import { describe, expect, it } from "vitest";
 import { errorResponse, jsonResponse, mockFetch } from "@/test/fetch";
 import { createApiClient } from "../client";
-import { pendingTxsApi, type PendingTx } from "./pendingTxs";
+import { isSubmissionPending, pendingTxsApi, type PendingTx } from "./pendingTxs";
 
 const G = "GBRPYHIL2CI3FNQ4BXLFMNDLFJUNPU2HY3ZMFSHONUCEOASW7QC7OX2H";
 
@@ -60,6 +60,18 @@ describe("pendingTxsApi", () => {
     const { fetch, pending } = setup(jsonResponse({ ...row, status: "cancelled" }));
     await pending.cancel("tx-1");
     expect(fetch.mock.calls[0]![1]?.method).toBe("DELETE");
+  });
+
+  it("submits a ready transaction as any co-signer", async () => {
+    const { fetch, pending } = setup(
+      jsonResponse({ ...row, status: "submitted", submission: { hash: "h", ledger: 9, successful: true } }),
+      jsonResponse({ ...row, status: "submitted", submission: { hash: "h", status: "pending" } }, { status: 202 }),
+    );
+    const done = await pending.submit("tx-1");
+    expect(fetch.mock.calls[0]![0]).toBe("http://api.test/api/v1/pending-txs/tx-1/submit");
+    expect(fetch.mock.calls[0]![1]?.method).toBe("POST");
+    expect(isSubmissionPending(done.submission)).toBe(false);
+    expect(isSubmissionPending((await pending.submit("tx-1")).submission)).toBe(true);
   });
 
   it("surfaces backend error codes", async () => {

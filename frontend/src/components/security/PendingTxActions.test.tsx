@@ -2,6 +2,7 @@ import { beforeEach, describe, expect, it, vi } from "vitest";
 import { screen, waitFor } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { api } from "@/lib/api";
+import { ApiError } from "@/lib/api/errors";
 import type { PendingTx } from "@/lib/api/endpoints/pendingTxs";
 import { WalletError } from "@/lib/wallet/types";
 import { renderWithProviders } from "@/test/render";
@@ -64,20 +65,34 @@ describe("PendingTxActions: co-sign", () => {
 });
 
 describe("PendingTxActions: submit", () => {
-  it("submits a ready transaction with an idempotency key", async () => {
-    const submit = vi.spyOn(api.multisig, "submit").mockResolvedValue({ hash: "h", successful: true });
+  const submitted = (submission: object) => ({ ...pendingTx({ status: "submitted" }), submission }) as never;
+
+  it("submits a ready transaction through the pending-tx route", async () => {
+    const submit = vi.spyOn(api.pendingTxs, "submit").mockResolvedValue(submitted({ hash: "h", ledger: 3, successful: true }));
     const ready = pendingTx({ status: "ready", collectedSigners: [B, G], collectedWeight: 2 });
     renderWithProviders(<PendingTxActions tx={ready} account={G} />);
     await userEvent.setup().click(screen.getByRole("button", { name: "Submit" }));
-    await waitFor(() => expect(submit).toHaveBeenCalledWith("AAAA", "pending-tx:tx-1"));
+    await waitFor(() => expect(submit).toHaveBeenCalledWith("tx-1"));
     expect(await screen.findByText("Transaction submitted")).toBeInTheDocument();
   });
 
-  it("leaves submitting to the source account", () => {
+  it("lets a co-signer of another account submit and reports a pending outcome", async () => {
+    const submit = vi.spyOn(api.pendingTxs, "submit").mockResolvedValue(submitted({ hash: "h", status: "pending" }));
     const ready = pendingTx({ account: B, status: "ready", collectedSigners: [B, G], collectedWeight: 2 });
     renderWithProviders(<PendingTxActions tx={ready} account={G} />);
-    expect(screen.queryByRole("button", { name: "Submit" })).not.toBeInTheDocument();
-    expect(screen.getByText(/account owner can submit/)).toBeInTheDocument();
+    await userEvent.setup().click(screen.getByRole("button", { name: "Submit" }));
+    await waitFor(() => expect(submit).toHaveBeenCalledWith("tx-1"));
+    expect(await screen.findByText(/hasn't confirmed it yet/)).toBeInTheDocument();
+  });
+
+  it("explains a refusal from the server", async () => {
+    vi.spyOn(api.pendingTxs, "submit").mockRejectedValue(
+      new ApiError("Pending transaction was already submitted", { status: 409, code: "TX_ALREADY_SUBMITTED" }),
+    );
+    const ready = pendingTx({ status: "ready", collectedSigners: [B, G], collectedWeight: 2 });
+    renderWithProviders(<PendingTxActions tx={ready} account={G} />);
+    await userEvent.setup().click(screen.getByRole("button", { name: "Submit" }));
+    expect(await screen.findByText("Couldn't submit the transaction")).toBeInTheDocument();
   });
 });
 

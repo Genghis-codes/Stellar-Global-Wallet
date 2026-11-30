@@ -212,10 +212,11 @@ Public pages (no session) go directly under `src/app/`, outside `(app)`.
   invalidates the account's queries. Never edit a built envelope: the backend
   relays only transactions whose (inner) hash it built. Raise a fee by
   wrapping instead (`lib/stellar/feeBump.ts`).
-- Every `/wallet/*` route is behind `requireAccountMatch()`, which needs the
-  acting account in the body or the query. `api.wallet` sends
-  `?sourcePublicKey=` for routes whose body has no actor field (submit,
-  paths, payment requests).
+- Build routes name the acting account in the body (`sourcePublicKey`).
+  `/wallet/submit` is scoped to the signed envelope's source or fee source,
+  and paths and payment requests need only the session.
+- Shared multisig transactions (`/security/pending`) are submitted with
+  `api.pendingTxs.submit(id)` once they are `ready`; any signer may do it.
 
 ### Stellar helpers (`lib/stellar`)
 

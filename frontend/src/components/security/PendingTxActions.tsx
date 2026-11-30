@@ -5,8 +5,7 @@ import { useQueryClient } from "@tanstack/react-query";
 import { Button } from "@/components/ui/Button";
 import { useToast } from "@/components/ui/Toast";
 import { api } from "@/lib/api";
-import { isSubmitPending } from "@/lib/api/endpoints/multisig";
-import type { PendingTx } from "@/lib/api/endpoints/pendingTxs";
+import { isSubmissionPending, type PendingTx } from "@/lib/api/endpoints/pendingTxs";
 import { queryKeys } from "@/lib/query/keys";
 import { hasSigned, isOpen } from "@/lib/multisig/pendingTx";
 import { networkPassphrase } from "@/lib/stellar/network";
@@ -63,21 +62,21 @@ export function PendingTxActions({ tx, account, onBusyChange }: PendingTxActions
   }
 
   /**
-   * Submit the collected envelope. POST /wallet/submit-multisig takes secret
-   * keys, so the non-custodial /wallet/submit is used: it only accepts
-   * envelopes whose source is the signed-in account.
+   * Submit the collected envelope through POST /pending-txs/:id/submit: any
+   * signer may do it, and the server relays the stored envelope and marks the
+   * row submitted.
    */
   async function submit() {
     await track(setSubmitPhase, async () => {
       try {
         setSubmitPhase("submitting");
-        const result = await api.multisig.submit(tx.xdr, `pending-tx:${tx.id}`);
-        void queryClient.invalidateQueries({ queryKey: queryKeys.account.all(account) });
+        const { submission } = await api.pendingTxs.submit(tx.id);
+        void queryClient.invalidateQueries({ queryKey: queryKeys.account.all(tx.account) });
         void queryClient.invalidateQueries({ queryKey: queryKeys.pendingTxs.all(account) });
         toast.show(
-          isSubmitPending(result)
+          isSubmissionPending(submission)
             ? { title: "Submitted", description: "The network hasn't confirmed it yet.", tone: "info" }
-            : result.successful
+            : submission.successful
               ? { title: "Transaction submitted", tone: "success" }
               : { title: "The network rejected the transaction", tone: "danger" },
         );
@@ -128,14 +127,11 @@ export function PendingTxActions({ tx, account, onBusyChange }: PendingTxActions
           {phaseLabel(signPhase, "Co-sign")}
         </Button>
       )}
-      {tx.status === "ready" &&
-        (tx.account === account ? (
-          <Button onClick={() => void submit()} loading={submitPhase !== "idle"}>
-            {phaseLabel(submitPhase, "Submit")}
-          </Button>
-        ) : (
-          <span className="self-center text-sm text-fg-muted">Enough signatures: the account owner can submit it.</span>
-        ))}
+      {tx.status === "ready" && (
+        <Button onClick={() => void submit()} loading={submitPhase !== "idle"}>
+          {phaseLabel(submitPhase, "Submit")}
+        </Button>
+      )}
     </>
   );
 }

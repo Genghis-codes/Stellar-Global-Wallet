@@ -32,6 +32,16 @@ export interface PendingTx {
   collectedWeight: number;
 }
 
+/** The network outcome of POST /:id/submit: decided (200) or still pending (202). */
+export type PendingTxSubmission = { hash: string; ledger?: number; successful: boolean } | { hash: string; status: "pending" };
+
+/** POST /:id/submit — the row (now `submitted`) plus the submission outcome. */
+export type SubmittedPendingTx = PendingTx & { submission: PendingTxSubmission };
+
+export function isSubmissionPending(submission: PendingTxSubmission): submission is { hash: string; status: "pending" } {
+  return "status" in submission && submission.status === "pending";
+}
+
 export function pendingTxsApi(client: ApiClient) {
   const base = "/api/v1/pending-txs";
   return {
@@ -53,6 +63,15 @@ export function pendingTxsApi(client: ApiClient) {
     /** Merge the signatures of a signed copy into the stored transaction. */
     addSignatures(id: string, xdr: string) {
       return client.post<PendingTx>(`${base}/${encodeURIComponent(id)}/signatures`, { xdr });
+    },
+
+    /**
+     * Submit a `ready` transaction. Any signer of the account may do it; the
+     * server relays the stored envelope. 409 INSUFFICIENT_SIGNATURES,
+     * TX_ALREADY_SUBMITTED or TX_EXPIRED when it can't.
+     */
+    submit(id: string) {
+      return client.post<SubmittedPendingTx>(`${base}/${encodeURIComponent(id)}/submit`);
     },
 
     /** Cancel (creator only). */
