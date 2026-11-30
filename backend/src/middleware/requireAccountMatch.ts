@@ -177,10 +177,12 @@ export function requireAccountMatch(
     }
 
     // Reject ambiguous requests that name multiple actor fields with
-    // different values (#266).
+    // different values (#266) — unless the route declared which field is
+    // its actor, in which case only that field decides (a guardian change
+    // legitimately names both `admin` and `guardian`).
     const actors = collectActorValues(req);
     const distinct = new Set(actors.values());
-    if (distinct.size > 1) {
+    if (actorFieldOrResolver === undefined && distinct.size > 1) {
       next(
         new AccountMismatchError(undefined, {
           authenticated: sub,

@@ -5,7 +5,7 @@ import { config } from "../config";
 import { assertValidRequest, rejectUnknownBodyFields } from "../middleware/requestValidation";
 import { GlobeWalletContract } from "../services/contracts/globeWallet";
 import { jwtAuth } from "../middleware/jwtAuth";
-import { assertSignedXdrAccountMatch, requireAccountMatch } from "../middleware/requireAccountMatch";
+import { ActorField, assertSignedXdrAccountMatch, requireAccountMatch } from "../middleware/requireAccountMatch";
 import { baseAccountId } from "../services/transactionEnvelope";
 import { deprecated } from "../middleware/deprecated";
 import { isGAddress, publicKeyMessage } from "../utils/stellarAddress";
@@ -29,6 +29,15 @@ function isValidSpendLimit(value: unknown): boolean {
   }
   return toStroops(value) <= I128_MAX;
 }
+
+/** Contract routes that name two accounts, and the one that acts (signs). */
+export const CONTRACT_ROUTE_ACTORS: ReadonlyArray<[RegExp, ActorField]> = [
+  [/^\/wallet\/guardians\/(?:add|remove)\/build$/, "admin"],
+  [/^\/wallet\/guardians\/change\/cancel\/build$/, "admin"],
+  [/^\/wallet\/recovery\/initiate\/build$/, "guardian"],
+  [/^\/admin\/(?:propose|cancel)$/, "currentAdmin"],
+  [/^\/admin\/accept$/, "candidate"],
+];
 
 export function createContractRouter(globeWallet: GlobeWalletContract): Router {
   const contractRouter = Router();
@@ -178,8 +187,18 @@ export function createContractRouter(globeWallet: GlobeWalletContract): Router {
   });
 
   contractRouter.use(jwtAuth);
-  // #33 — a token for account A cannot act for account B.
-  contractRouter.use(requireAccountMatch());
+  // #33 — a token for account A cannot act for account B. Routes whose body
+  // names two accounts declare which one acts (and signs); /wallet/submit
+  // scopes itself on the signed envelope's source.
+  const legacyScope = requireAccountMatch();
+  const scoped = new Map(CONTRACT_ROUTE_ACTORS.map(([pattern, field]) => [pattern, requireAccountMatch(field)]));
+  contractRouter.use((req, res, next) => {
+    if (req.path === "/wallet/submit") return next();
+    for (const [pattern, middleware] of scoped) {
+      if (pattern.test(req.path)) return middleware(req, res, next);
+    }
+    return legacyScope(req, res, next);
+  });
 
   // #8 — build unsigned XDR for the wallet's asset registry.
   contractRouter.post(
