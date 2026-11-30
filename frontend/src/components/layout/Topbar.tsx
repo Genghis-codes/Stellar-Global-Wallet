@@ -3,6 +3,7 @@
 import { useEffect, useRef, useState, type ReactNode } from "react";
 import { usePathname } from "next/navigation";
 import { CloseIcon, MenuIcon } from "@/components/icons";
+import { CommandButton } from "@/components/command/CommandCenter";
 import { ThemeToggle } from "@/components/theme/ThemeToggle";
 import { useT } from "@/hooks/useT";
 import { Brand, NavLinks } from "./Sidebar";
@@ -75,6 +76,7 @@ export function Topbar({ actions }: TopbarProps) {
           <Brand />
         </div>
         <div className="ml-auto flex items-center gap-2">
+          <CommandButton />
           {actions}
           <ThemeToggle />
         </div>
