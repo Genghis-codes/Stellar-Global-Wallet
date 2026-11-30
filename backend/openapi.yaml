@@ -1001,16 +1001,66 @@ paths:
   /wallet/fee-bump:
     post:
       tags: [wallet]
-      summary: Legacy secret-key fee-bump route
-      description: Deprecated. Stop sending fee-source secret keys to the API; see the client-signing migration guide.
-      deprecated: true
+      summary: Build an unsigned fee-bump envelope
+      description: >-
+        Wraps a client-signed inner transaction in an UNSIGNED fee-bump paid by
+        `feeSource` (must be the caller). Sign it client-side and submit it via
+        POST /wallet/submit. Secret keys are rejected with 400.
       security:
         - bearerAuth: []
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              additionalProperties: false
+              required: [innerXdr, feeSource]
+              properties:
+                innerXdr: { type: string, description: Signed inner transaction (base64 XDR) }
+                feeSource: { type: string, description: G... account paying the fee }
+                fee: { type: string, description: 'Per-operation fee in stroops (default: 2x the minimum)' }
       responses:
         '200':
-          $ref: '#/components/responses/DeprecatedLegacy'
-        '401':
-          $ref: '#/components/responses/DeprecatedUnauthorized'
+          description: Unsigned fee-bump envelope
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  xdr: { type: string }
+                  hash: { type: string }
+                  innerHash: { type: string }
+                  feeSource: { type: string }
+                  fee: { type: string }
+                  networkPassphrase: { type: string }
+        '400': { description: Validation error (including any secret-key field) }
+        '403': { description: feeSource is not the caller }
+  /wallet/submit-multisig:
+    post:
+      tags: [wallet]
+      summary: Submit a fully co-signed multisig transaction
+      description: >-
+        Any on-chain signer of the source account may submit once the verified
+        signatures reach the threshold the operations need. Secret keys are
+        rejected with 400.
+      security:
+        - bearerAuth: []
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              additionalProperties: false
+              required: [xdr]
+              properties:
+                xdr: { type: string }
+      responses:
+        '200': { description: '{ hash, ledger, successful }' }
+        '202': { description: 'Horizon timed out: { hash, status: "pending" }; follow /transactions/status/{hash}' }
+        '400': { description: 'INSUFFICIENT_SIGNATURES, INVALID_TRANSACTION or validation error' }
+        '403': { description: Caller is not a signer of the source account }
   /wallet/path-payment-strict-send:
     post:
       tags: [wallet]

@@ -13,10 +13,8 @@
 jest.mock("../services/stellar", () => {
   return {
     StellarService: jest.fn().mockImplementation(() => ({
-      feeBumpTransaction: jest.fn().mockResolvedValue({ hash: "feebumphash", successful: true }),
-      submitWithAdditionalSignatures: jest
-        .fn()
-        .mockResolvedValue({ hash: "multisighash", successful: true }),
+      buildFeeBump: jest.fn().mockResolvedValue({ xdr: "AAAA", hash: "feebumphash" }),
+      submitCosigned: jest.fn().mockResolvedValue({ hash: "multisighash", successful: true }),
       sendPayment: jest.fn(),
       generateKeypair: jest.fn(),
     })),
@@ -47,8 +45,8 @@ describe("JSON body size limits", () => {
       .post("/api/v1/wallet/fee-bump")
       .set("Authorization", `Bearer ${token}`)
       .send({
-        transactionXdr: padded("AAAAAg", 20_000),
-        feeSecretKey: SECRET_KEY,
+        innerXdr: padded("AAAAAg", 20_000),
+        feeSource: "GBLIQBXTAF3O3YINCRDR5O7H47QHHW5GFOYN4HAD6IKOSWD4LWKWWPHP",
       });
 
     expect(res.status).toBe(200);
@@ -61,11 +59,11 @@ describe("JSON body size limits", () => {
       .set("Authorization", `Bearer ${token}`)
       .send({
         xdr: padded("AAAAAg", 20_000),
-        signerSecretKeys: [SECRET_KEY],
       });
 
-    expect(res.status).toBe(200);
-    expect(res.body.hash).toBe("multisighash");
+    // Past the body parser (not 413): the padded XDR is then rejected as invalid.
+    expect(res.status).toBe(400);
+    expect(res.body.error.code).toBe("INVALID_TRANSACTION");
   });
 
   it("rejects a payload over 64kb on /wallet/submit-multisig with 413", async () => {
@@ -74,7 +72,6 @@ describe("JSON body size limits", () => {
       .set("Authorization", `Bearer ${token}`)
       .send({
         xdr: padded("AAAAAg", 70_000),
-        signerSecretKeys: [SECRET_KEY],
       });
 
     expect(res.status).toBe(413);

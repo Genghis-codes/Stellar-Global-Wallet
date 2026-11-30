@@ -6,7 +6,6 @@ import { GlobeWalletContract } from "../../src/services/contracts/globeWallet";
 describe("legacy secret-key route deprecation headers (#11)", () => {
   it.each([
     "/api/v1/wallet/send",
-    "/api/v1/wallet/fee-bump",
     "/api/v1/wallet/path-payment-strict-send",
     "/api/v1/wallet/path-payment-strict-receive",
     "/api/v1/wallet/partial-transaction",

@@ -16,7 +16,6 @@ jest.mock("../../src/services/stellar", () => {
         hasMore: false,
       }),
       sendPayment: jest.fn().mockResolvedValue({ hash: "hash", successful: true }),
-      feeBumpTransaction: jest.fn().mockResolvedValue({ hash: "hash", successful: true }),
       destinationRequiresMemo: jest.fn().mockResolvedValue(false),
     })),
   };

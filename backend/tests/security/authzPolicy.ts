@@ -626,12 +626,12 @@ export const ROUTE_AUTHZ_POLICY: readonly RouteAuthzEntry[] = [
     method: "POST",
     path: "/api/v1/wallet/fee-bump",
     authzClass: "authenticated-account-scoped",
-    rationale: "Legacy custodial fee-bump; derives public key from feeSecretKey and enforces account match (#233 fix).",
+    rationale: "Builds an unsigned fee-bump envelope; scoped to body.feeSource. Never takes a secret key.",
     buildRequest: (ctx) => ({
       path: "/api/v1/wallet/fee-bump",
       body: {
-        transactionXdr: ctx.aliceSignedPaymentXdr,
-        feeSecretKey: ctx.alice.secret(),
+        innerXdr: ctx.aliceSignedPaymentXdr,
+        feeSource: ctx.alice.publicKey(),
       },
     }),
   },
@@ -740,13 +740,12 @@ export const ROUTE_AUTHZ_POLICY: readonly RouteAuthzEntry[] = [
   {
     method: "POST",
     path: "/api/v1/wallet/submit-multisig",
-    authzClass: "authenticated-account-scoped",
-    rationale: "Legacy multisig submission; scoped via derived signerSecretKeys (#233 fix).",
+    authzClass: "authenticated-signer-scoped",
+    rationale: "Submits a fully co-signed XDR; only on-chain signers of the source account. Never takes secret keys.",
     buildRequest: (ctx) => ({
       path: "/api/v1/wallet/submit-multisig",
       body: {
         xdr: ctx.aliceSignedPaymentXdr,
-        signerSecretKeys: [ctx.alice.secret()],
       },
     }),
   },

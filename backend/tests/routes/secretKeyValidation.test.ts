@@ -6,11 +6,11 @@ import { GlobeWalletContract } from "../../src/services/contracts/globeWallet";
 function buildApp() {
   const stellar = {
     sendPayment: jest.fn(),
-    feeBumpTransaction: jest.fn(),
+    buildFeeBump: jest.fn(),
     pathPaymentStrictSend: jest.fn(),
     pathPaymentStrictReceive: jest.fn(),
     buildPartialTransaction: jest.fn(),
-    submitWithAdditionalSignatures: jest.fn(),
+    submitCosigned: jest.fn(),
   } as unknown as StellarService;
   const globeWallet = {
     recordSpend: jest.fn(),

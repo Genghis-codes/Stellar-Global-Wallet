@@ -1,7 +1,7 @@
 import { Router, Request, Response, NextFunction } from "express";
 import { body, param } from "express-validator";
 import { config } from "../config";
-import { AppError } from "../errors/appError";
+import { AppError, ForbiddenError } from "../errors/appError";
 import { jwtAuth } from "../middleware/jwtAuth";
 import { requireAccountMatch } from "../middleware/requireAccountMatch";
 import { isValidMuxedId } from "../utils/muxed";
@@ -13,7 +13,14 @@ import {
   simulateSetOptions,
 } from "../services/setOptions";
 import { deprecated } from "../middleware/deprecated";
-import { assertValidRequest } from "../middleware/requestValidation";
+import { assertValidRequest, rejectUnknownBodyFields } from "../middleware/requestValidation";
+import {
+  AccountSigners,
+  parseClassicTransaction,
+  requiredWeightFor,
+  verifiedSigners,
+  weightOf,
+} from "../services/pendingTxs";
 import { logKeypairIssuance } from "../services/auditLog";
 import { StellarService } from "../services/stellar";
 import { isGAddress, publicKeyMessage, destinationMessage } from "../utils/stellarAddress";
@@ -196,6 +203,8 @@ async function handleIdempotentRequest(
 /** Wallet routes exempt from the router-wide body-actor check (see below). */
 export const SELF_SCOPED_WALLET_ROUTES: readonly RegExp[] = [
   /^\/submit$/,
+  /^\/submit-multisig$/,
+  /^\/fee-bump$/,
   /^\/payment-requests(?:\/parse)?$/,
   /^\/paths\/strict-(?:send|receive)$/,
   /^\/[^/]+\/muxed$/,
@@ -207,7 +216,6 @@ export function createWalletRouter(stellar: StellarService): Router {
 
   const deprecatedRoutes: Record<string, string> = {
     "/send": "POST /api/v1/wallet/send",
-    "/fee-bump": "POST /api/v1/wallet/fee-bump",
     "/path-payment-strict-send": "POST /api/v1/wallet/path-payment-strict-send",
     "/path-payment-strict-receive": "POST /api/v1/wallet/path-payment-strict-receive",
     "/partial-transaction": "POST /api/v1/wallet/partial-transaction",
@@ -404,14 +412,29 @@ export function createWalletRouter(stellar: StellarService): Router {
     }
   );
 
+  // Non-custodial fee-bump: wrap a client-signed inner transaction in an
+  // UNSIGNED fee-bump envelope paid by `feeSource` (the caller). Sign it
+  // client-side and submit it via POST /wallet/submit. Secret keys are
+  // refused (rejectUnknownBodyFields turns `feeSecretKey` away with a 400).
   walletRouter.post(
     "/fee-bump",
-    body("transactionXdr").isString().notEmpty(),
-    body("feeSecretKey").isLength({ min: 56, max: 56 }),
-    body("fee").optional().isDecimal({ decimal_digits: "0,7" }),
-    body("idempotencyKey").optional().isString().isLength({ max: 255 }),
-    (req, res, next) =>
-      handleIdempotentRequest(req, res, next, req.body.feeSecretKey, () => stellar.feeBumpTransaction(req.body))
+    rejectUnknownBodyFields(["innerXdr", "feeSource", "fee"]),
+    body("innerXdr").isString().isLength({ min: 1, max: 60_000 }),
+    body("feeSource").isString().bail().custom(isGAddress).withMessage(publicKeyMessage),
+    body("fee")
+      .optional()
+      .isString()
+      .matches(/^[1-9]\d{0,9}$/)
+      .withMessage("fee must be a positive integer number of stroops per operation"),
+    requireAccountMatch((req) => (typeof req.body?.feeSource === "string" ? req.body.feeSource : undefined)),
+    async (req, res, next) => {
+      try {
+        assertValidRequest(req);
+        res.json(await stellar.buildFeeBump(req.body));
+      } catch (err) {
+        next(err);
+      }
+    }
   );
 
   // #195 — sponsored fee-bump: the server pays fees on behalf of a user whose
@@ -743,17 +766,45 @@ export function createWalletRouter(stellar: StellarService): Router {
     }
   );
 
+  // Submit a multisig transaction its co-signers have fully signed
+  // client-side. Only signers of the source account may submit, and only
+  // once the verified signatures reach the threshold the operations need.
+  // Secret keys are refused (`signerSecretKeys` is an unknown field -> 400).
   walletRouter.post(
     "/submit-multisig",
-    body("xdr").isString(),
-    body("signerSecretKeys").isArray({ min: 1 }),
-    body("signerSecretKeys.*").isLength({ min: 56, max: 56 }),
-    body("idempotencyKey").optional().isString().isLength({ max: 255 }),
-    (req, res, next) => {
-      const firstSigner = Array.isArray(req.body.signerSecretKeys) ? req.body.signerSecretKeys[0] : undefined;
-      handleIdempotentRequest(req, res, next, firstSigner, () =>
-        shutdownManager.trackSubmission(() => stellar.submitWithAdditionalSignatures(req.body))
-      );
+    rejectUnknownBodyFields(["xdr"]),
+    body("xdr").isString().isLength({ min: 1, max: 60_000 }),
+    async (req, res, next) => {
+      try {
+        assertValidRequest(req);
+        const tx = parseClassicTransaction(req.body.xdr, config.NETWORK_PASSPHRASE);
+        let account: AccountSigners;
+        try {
+          account = await stellar.getAccountThresholds(tx.source);
+        } catch {
+          throw new AppError("Source account not found on the network", {
+            code: "SOURCE_ACCOUNT_NOT_FOUND",
+            status: 404,
+          });
+        }
+        const sub = req.user?.sub;
+        if (!account.signers.some((s) => s.key === sub && s.weight > 0)) {
+          throw new ForbiddenError("Only signers of the source account can submit this transaction");
+        }
+        const required = requiredWeightFor(tx, account);
+        const collected = weightOf(verifiedSigners(tx, account), account);
+        if (collected < required) {
+          throw new AppError(`Signatures carry weight ${collected}; ${required} is required`, {
+            code: "INSUFFICIENT_SIGNATURES",
+            status: 400,
+            details: { collectedWeight: collected, requiredWeight: required },
+          });
+        }
+        const result = await shutdownManager.trackSubmission(() => stellar.submitCosigned(req.body.xdr));
+        res.status("status" in result ? 202 : 200).json(result);
+      } catch (err) {
+        next(err);
+      }
     }
   );
 

@@ -161,6 +161,9 @@ export interface PaymentExportRecord {
 /** Maximum number of tx_bad_seq retries before giving up. */
 const MAX_SEQ_RETRIES = 3;
 
+/** Upper bound on a fee-bump's per-operation fee (1 XLM) — guards against typos. */
+export const MAX_FEE_BUMP_STROOPS_PER_OP = 10_000_000;
+
 /** How many ms to pause between retries (exponential back-off seed). */
 const RETRY_BASE_DELAY_MS = 200;
 
@@ -1634,65 +1637,72 @@ export class StellarService {
    * factory function, so it cannot be called directly with
    * `{ innerTransaction, fee, feeSource }`.
    */
-  async feeBumpTransaction(params: {
-    transactionXdr: string;
-    feeSecretKey: string;
-    fee?: string;
-  }) {
-    const { transactionXdr, feeSecretKey, fee } = params;
-    const feeKeypair = StellarSdk.Keypair.fromSecret(feeSecretKey);
-    const feePublicKey = feeKeypair.publicKey();
-
-    const innerTx = new StellarSdk.Transaction(
-      transactionXdr,
-      this.networkPassphrase
-    );
-
-    const feeBumpTx = StellarSdk.TransactionBuilder.buildFeeBumpTransaction(
-      feePublicKey,
-      fee ?? String(Number(StellarSdk.BASE_FEE) * 100),
-      innerTx,
-      this.networkPassphrase
-    );
-
-    feeBumpTx.sign(feeKeypair);
-
-    try {
-      return validateHorizonSubmitResponse(
-        await this.server.submitTransaction(feeBumpTx),
-        this.maxResponseBytes
-      );
-    } catch (err) {
-      throw translateSubmissionError(err, feePublicKey);
+  /**
+   * Wrap a client-signed inner transaction in an UNSIGNED fee-bump envelope
+   * paid by `feeSource`. The fee source signs it client-side and submits it
+   * through /wallet/submit; no secret key ever reaches the API.
+   *
+   * `fee` is the per-operation fee in stroops (Stellar charges fee-bumps for
+   * the inner operations + 1). It must be at least the inner transaction's
+   * own per-operation rate and the network base fee.
+   */
+  async buildFeeBump(params: { innerXdr: string; feeSource: string; fee?: string }): Promise<{
+    xdr: string;
+    hash: string;
+    innerHash: string;
+    feeSource: string;
+    fee: string;
+    networkPassphrase: string;
+  }> {
+    const parsed = this.parseSignedTransaction(params.innerXdr);
+    if ("innerTransaction" in parsed.transaction) {
+      throw new AppError("The transaction is already a fee-bump envelope; send its inner transaction", {
+        code: "INVALID_TRANSACTION",
+        status: 400,
+      });
     }
+    const inner = parsed.transaction;
+    assertNotExpired(inner);
+
+    const opCount = Math.max(1, inner.operations.length);
+    const innerRate = Math.ceil(Number(inner.fee) / opCount);
+    const baseFee = Number(await this.currentBaseFee());
+    const minimum = Math.max(innerRate, baseFee, Number(StellarSdk.BASE_FEE));
+    const fee = params.fee !== undefined ? Number(params.fee) : minimum * 2;
+    if (!Number.isSafeInteger(fee) || fee < minimum || fee > MAX_FEE_BUMP_STROOPS_PER_OP) {
+      throw new AppError(
+        `fee must be an integer number of stroops per operation between ${minimum} and ${MAX_FEE_BUMP_STROOPS_PER_OP}`,
+        { code: "VALIDATION_ERROR", status: 400 }
+      );
+    }
+
+    const bump = StellarSdk.TransactionBuilder.buildFeeBumpTransaction(
+      params.feeSource,
+      String(fee),
+      inner,
+      this.networkPassphrase
+    );
+    return {
+      xdr: bump.toXDR(),
+      hash: Buffer.from(bump.hash()).toString("hex"),
+      innerHash: parsed.hash,
+      feeSource: params.feeSource,
+      fee: String(fee),
+      networkPassphrase: this.networkPassphrase,
+    };
   }
 
   /**
-   * Merges additional signer signatures into a partially-signed transaction
-   * XDR and submits the result to Horizon.  Callers provide the base64 XDR
-   * returned by `buildPartialTransaction` plus one or more additional
-   * secret keys whose signatures satisfy the remaining threshold weight.
+   * Submit a classic transaction its co-signers have already fully signed
+   * (multisig). Unlike `submitSigned`, the envelope need not have been built
+   * by this API — co-signers may assemble it elsewhere — so the caller must
+   * check signer membership and collected weight first (see the
+   * /wallet/submit-multisig route and /pending-txs/:id/submit).
    */
-  async submitWithAdditionalSignatures(params: {
-    xdr: string;
-    signerSecretKeys: string[];
-  }): Promise<StellarSdk.Horizon.HorizonApi.SubmitTransactionResponse> {
-    const { xdr, signerSecretKeys } = params;
-    const tx = new StellarSdk.Transaction(xdr, this.networkPassphrase);
-
-    for (const sk of signerSecretKeys) {
-      tx.sign(StellarSdk.Keypair.fromSecret(sk));
-    }
-
-    try {
-      return validateHorizonSubmitResponse(
-        await this.server.submitTransaction(tx),
-        this.maxResponseBytes
-      );
-    } catch (err) {
-      const sourcePublicKey = tx.source;
-      throw translateSubmissionError(err, sourcePublicKey);
-    }
+  async submitCosigned(signedXdr: string): Promise<SubmitSignedResult | SubmitSignedPending> {
+    const parsed = this.parseSignedTransaction(signedXdr);
+    assertNotExpired(parsed.transaction);
+    return this.relayParsed(parsed);
   }
 
   /**

@@ -10,7 +10,6 @@ jest.mock("../../src/services/stellar", () => {
       getBalances: jest.fn(),
       getTransactions: jest.fn(),
       sendPayment: jest.fn().mockResolvedValue({ hash: "hash", successful: true }),
-      feeBumpTransaction: jest.fn().mockResolvedValue({ hash: "fee-bump-hash", successful: true }),
       destinationRequiresMemo: jest.fn().mockResolvedValue(false),
     })),
   };
@@ -50,63 +49,5 @@ describe("POST /api/v1/wallet/send SEP-29 memo check (issue #6)", () => {
     // the service level in stellar.sep29.test.ts. This route test verifies
     // the endpoint doesn't break.
     expect([200, 400]).toContain(res.status);
-  });
-});
-
-describe("POST /api/v1/wallet/fee-bump (issue #4)", () => {
-  it("rejects missing transactionXdr with 400", async () => {
-    const token = await getAuthToken();
-
-    const res = await request(app)
-      .post("/api/v1/wallet/fee-bump")
-      .set("Authorization", `Bearer ${token}`)
-      .send({
-        feeSecretKey: "S".repeat(56),
-      })
-      .expect(400);
-  });
-
-  it("rejects missing feeSecretKey with 400", async () => {
-    const token = await getAuthToken();
-
-    const res = await request(app)
-      .post("/api/v1/wallet/fee-bump")
-      .set("Authorization", `Bearer ${token}`)
-      .send({
-        transactionXdr: "some-xdr",
-      })
-      .expect(400);
-  });
-
-  it("calls feeBumpTransaction and returns result", async () => {
-    const token = await getAuthToken();
-
-    const res = await request(app)
-      .post("/api/v1/wallet/fee-bump")
-      .set("Authorization", `Bearer ${token}`)
-      .send({
-        transactionXdr: "some-xdr",
-        feeSecretKey: "S".repeat(56),
-      })
-      .expect(200);
-
-    expect(res.body.hash).toBe("fee-bump-hash");
-    expect(res.body.successful).toBe(true);
-  });
-
-  it("accepts optional fee parameter", async () => {
-    const token = await getAuthToken();
-
-    const res = await request(app)
-      .post("/api/v1/wallet/fee-bump")
-      .set("Authorization", `Bearer ${token}`)
-      .send({
-        transactionXdr: "some-xdr",
-        feeSecretKey: "S".repeat(56),
-        fee: "5000000",
-      })
-      .expect(200);
-
-    expect(res.body.successful).toBe(true);
   });
 });

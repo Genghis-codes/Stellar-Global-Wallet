@@ -45,6 +45,7 @@
   "TRANSACTION_FAILED": "The transaction failed.",
   "INVALID_TRANSACTION": "That transaction isn't valid.",
   "INSUFFICIENT_FEE": "The network fee was too low. Try again with a higher fee.",
+  "INSUFFICIENT_SIGNATURES": "This transaction still needs more co-signer signatures.",
   "TIMEOUT": "The request timed out. Please try again.",
   "TX_EXPIRED": "This transaction has expired. Start again to create a new one.",
   "TX_ALREADY_SUBMITTED": "This transaction was already submitted.",

@@ -353,13 +353,13 @@ function createMockStellar(): StellarService {
       operationType: "payment",
       spendable: "98.0000000",
     })),
-    feeBumpTransaction: jest.fn(async () => ({ hash: SAMPLE_TX_HASH, successful: true })),
+    buildFeeBump: jest.fn(async () => ({ xdr: "AAAA", hash: SAMPLE_TX_HASH, innerHash: SAMPLE_TX_HASH, fee: "200" })),
     pathPaymentStrictSend: jest.fn(async () => ({ hash: SAMPLE_TX_HASH, successful: true })),
     pathPaymentStrictReceive: jest.fn(async () => ({ hash: SAMPLE_TX_HASH, successful: true })),
     buildPartialTransaction: jest.fn(async () => ({ xdr: "AAAA" })),
     findStrictSendPaths: jest.fn(async () => []),
     findStrictReceivePaths: jest.fn(async () => []),
-    submitWithAdditionalSignatures: jest.fn(async () => ({ hash: SAMPLE_TX_HASH, successful: true })),
+    submitCosigned: jest.fn(async () => ({ hash: SAMPLE_TX_HASH, ledger: 100, successful: true })),
   } as unknown as StellarService;
 }
 
