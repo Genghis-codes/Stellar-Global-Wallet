@@ -261,6 +261,7 @@ export function SendView({ initial }: SendViewProps) {
               status={isSubmitPending(step.output.result) ? "pending" : step.output.result.successful ? "success" : "failed"}
               hash={step.output.result.hash}
               title={isSubmitPending(step.output.result) ? undefined : step.output.result.successful ? "Payment sent" : undefined}
+              successTitle="Payment sent"
               summary={summary}
               actions={isSubmitPending(step.output.result) && signed ? speedUp(signed) : undefined}
               onDone={reset}
