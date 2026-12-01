@@ -57,3 +57,12 @@ export function useSpendAllowances(accountId: string | null | undefined) {
     staleTime: CONTRACT_STALE_MS,
   });
 }
+
+/** A timelocked guardian add/remove waiting to be applied (null when none). */
+export function usePendingGuardianChange() {
+  return useQuery({
+    queryKey: queryKeys.contract.guardianChange(),
+    queryFn: ({ signal }) => api.contract.pendingGuardianChange(signal),
+    staleTime: CONTRACT_STALE_MS,
+  });
+}

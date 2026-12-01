@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
 import type { RecoveryProposal, RecoveryState } from "@/lib/api/endpoints/contract";
-import { recoveryPermissions, recoveryTimeline } from "./recovery";
+import { parseRecoveryConfig, recoveryPermissions, recoveryTimeline } from "./recovery";
 
 const ADMIN = "GBRPYHIL2CI3FNQ4BXLFMNDLFJUNPU2HY3ZMFSHONUCEOASW7QC7OX2H";
 const G1 = "GA5ZSEJYB37JRC5AVCIA5MOP4RHTM335X2KGX3IHOJAPP5RE34K4KZVN";
@@ -114,5 +114,24 @@ describe("recoveryPermissions", () => {
 
   it("lets anyone execute when ready", () => {
     expect(recoveryPermissions(NEW_ADMIN, withProposal({ executable: true }), ADMIN).canExecute).toBe(true);
+  });
+});
+
+describe("parseRecoveryConfig", () => {
+  it("converts hours to ledgers", () => {
+    expect(parseRecoveryConfig("2", "24", 3)).toEqual({ threshold: 2, delayInLedgers: 17280 });
+    expect(parseRecoveryConfig("1", "0", 1)).toEqual({ threshold: 1, delayInLedgers: 0 });
+    expect(parseRecoveryConfig("1", "0.5", 1)).toEqual({ threshold: 1, delayInLedgers: 360 });
+  });
+
+  it("rejects thresholds the guardians can't reach and bad delays", () => {
+    expect(parseRecoveryConfig("0", "1", 3)).toMatchObject({ field: "threshold" });
+    expect(parseRecoveryConfig("1.5", "1", 3)).toMatchObject({ field: "threshold" });
+    expect(parseRecoveryConfig("4", "1", 3)).toEqual({ field: "threshold", error: "There are only 3 guardians." });
+    expect(parseRecoveryConfig("2", "1", 1)).toEqual({ field: "threshold", error: "There is only 1 guardian." });
+    expect(parseRecoveryConfig("1", "1", 0)).toEqual({ field: "threshold", error: "Add a guardian first." });
+    expect(parseRecoveryConfig("1", "", 1)).toMatchObject({ field: "delay" });
+    expect(parseRecoveryConfig("1", "-1", 1)).toMatchObject({ field: "delay" });
+    expect(parseRecoveryConfig("1", "721", 1)).toMatchObject({ field: "delay" });
   });
 });

@@ -11,14 +11,18 @@ import { Skeleton } from "@/components/ui/Skeleton";
 import { describeError } from "@/lib/api/errors";
 import { formatDuration, ledgersToMs } from "@/lib/countdown";
 import { useCurrentAccount } from "@/hooks/useAccount";
-import { useContractAdmin, useRecoveryState } from "@/hooks/useSmartWallet";
+import { useContractAdmin, usePendingGuardianChange, useRecoveryState } from "@/hooks/useSmartWallet";
 import { GuardianChangeModal, type GuardianChange } from "./GuardianChangeModal";
+import { PendingGuardianChangeCard } from "./PendingGuardianChangeCard";
+import { RecoveryConfigModal } from "./RecoveryConfigModal";
 
 export function GuardiansView() {
   const account = useCurrentAccount();
   const recovery = useRecoveryState();
   const admin = useContractAdmin();
+  const pendingChange = usePendingGuardianChange();
   const [change, setChange] = useState<GuardianChange | null>(null);
+  const [editingConfig, setEditingConfig] = useState(false);
   const isAdmin = admin.data?.admin === account;
 
   return (
@@ -34,8 +38,18 @@ export function GuardiansView() {
         />
       ) : (
         <div className="flex flex-col gap-4">
+          {pendingChange.data && <PendingGuardianChangeCard change={pendingChange.data} account={account} isAdmin={isAdmin} />}
           <Card>
-            <CardHeader title="Recovery threshold" />
+            <CardHeader
+              title="Recovery threshold"
+              action={
+                isAdmin && (
+                  <Button size="sm" variant="secondary" onClick={() => setEditingConfig(true)} disabled={Boolean(recovery.data.proposal)}>
+                    {recovery.data.config ? "Change" : "Set up recovery"}
+                  </Button>
+                )
+              }
+            />
             <CardBody>
               {recovery.data.config ? (
                 <p className="text-sm text-fg">
@@ -57,7 +71,7 @@ export function GuardiansView() {
               description={`${recovery.data.guardianCount} registered`}
               action={
                 isAdmin && (
-                  <Button size="sm" onClick={() => setChange({ kind: "add" })} disabled={Boolean(recovery.data.proposal)}>
+                  <Button size="sm" onClick={() => setChange({ kind: "add" })} disabled={Boolean(recovery.data.proposal || pendingChange.data)}>
                     Add guardian
                   </Button>
                 )
@@ -92,6 +106,9 @@ export function GuardiansView() {
           </Card>
           {recovery.data.proposal && isAdmin && (
             <p className="text-sm text-warning">Guardians are frozen while a recovery is in progress.</p>
+          )}
+          {isAdmin && editingConfig && (
+            <RecoveryConfigModal open state={recovery.data} admin={account} onClose={() => setEditingConfig(false)} />
           )}
           {isAdmin && (
             <GuardianChangeModal change={change} state={recovery.data} admin={account} onClose={() => setChange(null)} />

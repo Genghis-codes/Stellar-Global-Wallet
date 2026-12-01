@@ -1,4 +1,4 @@
-import { formatDuration, ledgersToMs, msUntil } from "@/lib/countdown";
+import { SECONDS_PER_LEDGER, formatDuration, ledgersToMs, msUntil } from "@/lib/countdown";
 import type { RecoveryState } from "@/lib/api/endpoints/contract";
 
 /**
@@ -134,4 +134,41 @@ export function recoveryPermissions(
     canCancel,
     cancelBlockedReason,
   };
+}
+
+/** Contract bound for the recovery threshold. */
+export const MAX_RECOVERY_THRESHOLD = 100;
+/** Longest recovery delay the form offers (30 days). */
+export const MAX_RECOVERY_DELAY_HOURS = 24 * 30;
+
+export interface RecoveryConfigInput {
+  threshold: number;
+  delayInLedgers: number;
+}
+
+/**
+ * Validate the recovery settings form. The threshold can't exceed the number
+ * of guardians (recovery would be impossible); the delay is entered in hours
+ * and sent in ledgers.
+ */
+export function parseRecoveryConfig(
+  thresholdText: string,
+  delayHoursText: string,
+  guardianCount: number,
+): RecoveryConfigInput | { field: "threshold" | "delay"; error: string } {
+  const threshold = Number(thresholdText);
+  if (!/^\d+$/.test(thresholdText.trim()) || threshold < 1 || threshold > MAX_RECOVERY_THRESHOLD) {
+    return { field: "threshold", error: `Enter a whole number from 1 to ${MAX_RECOVERY_THRESHOLD}.` };
+  }
+  if (threshold > guardianCount) {
+    return {
+      field: "threshold",
+      error: guardianCount === 0 ? "Add a guardian first." : `There ${guardianCount === 1 ? "is only 1 guardian" : `are only ${guardianCount} guardians`}.`,
+    };
+  }
+  const hours = Number(delayHoursText);
+  if (!delayHoursText.trim() || !Number.isFinite(hours) || hours < 0 || hours > MAX_RECOVERY_DELAY_HOURS) {
+    return { field: "delay", error: `Enter a delay from 0 to ${MAX_RECOVERY_DELAY_HOURS} hours.` };
+  }
+  return { threshold, delayInLedgers: Math.round((hours * 3600) / SECONDS_PER_LEDGER) };
 }
