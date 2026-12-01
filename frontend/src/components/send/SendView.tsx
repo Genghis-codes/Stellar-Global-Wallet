@@ -23,7 +23,9 @@ import { assetOptions } from "./AssetPicker";
 import { FeeBumpAction, LOW_FEE_CODES } from "./FeeBumpAction";
 import { SendForm, type SendFormErrors, type SendFormValues } from "./SendForm";
 import { SendReview } from "./SendReview";
+import { ContactPickerButton } from "@/components/contacts/ContactPicker";
 import { QrScanButton } from "@/components/qr/QrScanner";
+import type { Contact } from "@/lib/contacts";
 import { payRequestHref } from "@/lib/qr/scan";
 import { TxResult } from "./TxResult";
 import { describeTxError } from "./txErrors";
@@ -71,6 +73,20 @@ export function SendView({ initial }: SendViewProps) {
   });
   const [showErrors, setShowErrors] = useState(false);
   const [step, setStep] = useState<Step>({ name: "form" });
+
+  function pickContact(contact: Contact) {
+    // Build routes attach text memos only; id/hash memos can't be sent from here yet.
+    const textMemo = contact.memoType === "text" ? contact.memo : "";
+    setValues((current) => ({ ...current, to: contact.address, memo: textMemo || (contact.memo ? "" : current.memo) }));
+    if (contact.memo && contact.memoType !== "text") {
+      toast.show({
+        id: "contact-memo",
+        tone: "warning",
+        title: `${contact.name} needs ${contact.memoType === "id" ? "an ID" : "a hash"} memo`,
+        description: "Sending with that memo type isn't supported yet, so the payment could be lost. Use the recipient's own app or a text memo address.",
+      });
+    }
+  }
   // The last signed envelope, so a stuck or under-priced send can be fee-bumped.
   const [signed, setSigned] = useState<{ xdr: string; networkPassphrase: string } | null>(null);
   const recipient = useRecipient(values.to);
@@ -239,11 +255,14 @@ export function SendView({ initial }: SendViewProps) {
             submitting={prepare.isPending}
             onSubmit={onSubmit}
             recipientTools={
-              <QrScanButton
+              <>
+                <ContactPickerButton onPick={pickContact} />
+                <QrScanButton
                 onResult={(scan) =>
                   scan.kind === "recipient" ? setValues((current) => ({ ...current, to: scan.to })) : router.push(payRequestHref(scan.uri))
                 }
-              />
+                />
+              </>
             }
           />
         )}

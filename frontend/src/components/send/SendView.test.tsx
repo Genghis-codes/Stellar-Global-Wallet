@@ -5,6 +5,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { api } from "@/lib/api";
 import { networkPassphrase } from "@/lib/stellar/network";
 import { WalletError } from "@/lib/wallet/types";
+import { contactsKey } from "@/lib/contacts";
 import { renderWithProviders } from "@/test/render";
 import { SendView } from "./SendView";
 
@@ -73,6 +74,28 @@ async function fillForm(amount = "10", to = DEST) {
 }
 
 describe("SendView", () => {
+  it("fills recipient and text memo from a saved contact, and warns about id memos", async () => {
+    const contact = (id: string, name: string, memoType: string, memo: string) => ({
+      id, name, address: DEST, memoType, memo, note: "", createdAt: "", updatedAt: "",
+    });
+    window.localStorage.setItem(
+      contactsKey(G),
+      JSON.stringify([contact("1", "Landlord", "text", "rent"), contact("2", "Exchange", "id", "123")]),
+    );
+    renderWithProviders(<SendView />);
+    const user = userEvent.setup();
+    await user.click(await screen.findByRole("button", { name: "Contacts" }));
+    await user.click(await screen.findByRole("button", { name: /Landlord/ }));
+    expect(screen.getByLabelText("Recipient")).toHaveValue(DEST);
+    expect(screen.getByLabelText("Memo (optional)")).toHaveValue("rent");
+
+    await user.click(screen.getByRole("button", { name: "Contacts" }));
+    await user.click(await screen.findByRole("button", { name: /Exchange/ }));
+    expect(screen.getByLabelText("Memo (optional)")).toHaveValue("");
+    expect(await screen.findByText("Exchange needs an ID memo")).toBeInTheDocument();
+    window.localStorage.clear();
+  });
+
   it("fills the recipient from a scanned QR code and opens scanned payment requests", async () => {
     renderWithProviders(<SendView />);
     const user = userEvent.setup();
