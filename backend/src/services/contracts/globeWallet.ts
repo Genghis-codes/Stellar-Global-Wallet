@@ -777,4 +777,89 @@ export class GlobeWalletContract {
       ],
     });
   }
+
+  /** The queued guardian addition/removal (#175), or null. */
+  async getPendingGuardianChange(): Promise<{
+    guardian: string;
+    add: boolean;
+    readyAtLedger: number;
+    readyAt: string | null;
+  } | null> {
+    const raw = await withWalletErrorTranslation(
+      this.soroban.simulate<{ guardian: string; add: boolean; ready_at: number } | null | undefined>({
+        contractId: this.contractId(),
+        method: "pending_guardian_change",
+        sourcePublicKey: readOnlySource(),
+        args: [],
+      })
+    );
+    if (!raw) return null;
+    const readyAtLedger = Number(raw.ready_at);
+    let readyAt: string | null = null;
+    try {
+      const latest = await this.soroban.getLatestLedger();
+      if (typeof latest === "number") {
+        readyAt = new Date(Date.now() + Math.max(0, readyAtLedger - latest) * SECONDS_PER_LEDGER * 1000).toISOString();
+      }
+    } catch {
+      readyAt = null;
+    }
+    return { guardian: raw.guardian, add: raw.add === true, readyAtLedger, readyAt };
+  }
+
+  /** Builds unsigned XDR applying a queued guardian change once ready; permissionless. */
+  buildApplyGuardianChangeTx(params: { sourcePublicKey: string }): Promise<PreparedInvocation> {
+    return this.prepareWalletInvocation({
+      method: "apply_guardian_change",
+      sourcePublicKey: params.sourcePublicKey,
+      args: [],
+    });
+  }
+
+  /** Builds unsigned XDR for the admin to cancel a queued guardian change. */
+  buildCancelGuardianChangeTx(params: { admin: string }): Promise<PreparedInvocation> {
+    return this.prepareWalletInvocation({
+      method: "cancel_guardian_change",
+      sourcePublicKey: params.admin,
+      args: [StellarSdk.nativeToScVal(params.admin, { type: "address" })],
+    });
+  }
+
+  /** Builds unsigned XDR setting the recovery quorum and timelock (admin only). */
+  buildSetRecoveryConfigTx(params: { admin: string; threshold: number; delayInLedgers: number }): Promise<PreparedInvocation> {
+    return this.prepareWalletInvocation({
+      method: "set_recovery_config",
+      sourcePublicKey: params.admin,
+      args: [
+        StellarSdk.nativeToScVal(params.admin, { type: "address" }),
+        StellarSdk.nativeToScVal(params.threshold, { type: "u32" }),
+        StellarSdk.nativeToScVal(params.delayInLedgers, { type: "u32" }),
+      ],
+    });
+  }
+
+  /** Builds unsigned XDR proposing a timelocked contract upgrade (Upgrader role). */
+  buildProposeUpgradeTx(params: { proposer: string; wasmHash: string; delayInLedgers: number }): Promise<PreparedInvocation> {
+    return this.prepareWalletInvocation({
+      method: "propose_upgrade",
+      sourcePublicKey: params.proposer,
+      args: [
+        StellarSdk.nativeToScVal(params.proposer, { type: "address" }),
+        StellarSdk.xdr.ScVal.scvBytes(Buffer.from(params.wasmHash, "hex")),
+        StellarSdk.nativeToScVal(params.delayInLedgers, { type: "u32" }),
+      ],
+    });
+  }
+
+  /** Builds unsigned XDR executing a proposed upgrade after its timelock (Upgrader role). */
+  buildExecuteUpgradeTx(params: { executor: string; wasmHash: string }): Promise<PreparedInvocation> {
+    return this.prepareWalletInvocation({
+      method: "execute_upgrade",
+      sourcePublicKey: params.executor,
+      args: [
+        StellarSdk.nativeToScVal(params.executor, { type: "address" }),
+        StellarSdk.xdr.ScVal.scvBytes(Buffer.from(params.wasmHash, "hex")),
+      ],
+    });
+  }
 }

@@ -810,6 +810,13 @@ export const ROUTE_AUTHZ_POLICY: readonly RouteAuthzEntry[] = [
   },
   {
     method: "GET",
+    path: "/api/v1/contract/wallet/guardians/pending-change",
+    authzClass: "public",
+    rationale: "Public Soroban contract read of the queued guardian change.",
+    buildRequest: () => ({ path: "/api/v1/contract/wallet/guardians/pending-change" }),
+  },
+  {
+    method: "GET",
     path: "/api/v1/contract/wallet/guardians",
     authzClass: "public",
     rationale: "Public on-chain guardian list.",
@@ -972,6 +979,56 @@ export const ROUTE_AUTHZ_POLICY: readonly RouteAuthzEntry[] = [
     buildRequest: (ctx) => ({
       path: "/api/v1/contract/wallet/spend-limit/cancel/build",
       body: { caller: ctx.alice.publicKey(), user: ctx.alice.publicKey(), assetCode: "XLM" },
+    }),
+  },
+  {
+    method: "POST",
+    path: "/api/v1/contract/wallet/guardians/change/apply/build",
+    authzClass: "authenticated-account-scoped",
+    rationale: "Builds unsigned apply_guardian_change (permissionless call); scoped to body.sourcePublicKey.",
+    buildRequest: (ctx) => ({
+      path: "/api/v1/contract/wallet/guardians/change/apply/build",
+      body: { sourcePublicKey: ctx.alice.publicKey() },
+    }),
+  },
+  {
+    method: "POST",
+    path: "/api/v1/contract/wallet/guardians/change/cancel/build",
+    authzClass: "authenticated-account-scoped",
+    rationale: "Builds unsigned cancel_guardian_change; scoped to body.admin.",
+    buildRequest: (ctx) => ({
+      path: "/api/v1/contract/wallet/guardians/change/cancel/build",
+      body: { admin: ctx.alice.publicKey() },
+    }),
+  },
+  {
+    method: "POST",
+    path: "/api/v1/contract/wallet/recovery/config/build",
+    authzClass: "authenticated-account-scoped",
+    rationale: "Builds unsigned set_recovery_config; scoped to body.admin.",
+    buildRequest: (ctx) => ({
+      path: "/api/v1/contract/wallet/recovery/config/build",
+      body: { admin: ctx.alice.publicKey(), threshold: 1, delayInLedgers: 100 },
+    }),
+  },
+  {
+    method: "POST",
+    path: "/api/v1/contract/upgrade/propose/build",
+    authzClass: "authenticated-account-scoped",
+    rationale: "Builds unsigned propose_upgrade; scoped to body.proposer.",
+    buildRequest: (ctx) => ({
+      path: "/api/v1/contract/upgrade/propose/build",
+      body: { proposer: ctx.alice.publicKey(), wasmHash: "ab".repeat(32), delayInLedgers: 100 },
+    }),
+  },
+  {
+    method: "POST",
+    path: "/api/v1/contract/upgrade/execute/build",
+    authzClass: "authenticated-account-scoped",
+    rationale: "Builds unsigned execute_upgrade; scoped to body.executor.",
+    buildRequest: (ctx) => ({
+      path: "/api/v1/contract/upgrade/execute/build",
+      body: { executor: ctx.alice.publicKey(), wasmHash: "ab".repeat(32) },
     }),
   },
   {

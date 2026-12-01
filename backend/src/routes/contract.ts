@@ -14,6 +14,8 @@ import { isValidAccountId } from "../validation/historyQuery";
 import { getUpgradeWatcherStatus } from "../services/upgradeWatcher";
 import { shutdownManager } from "../services/shutdown";
 
+const U32_MAX = 4_294_967_295;
+
 /** Largest value a Soroban i128 can hold. */
 const I128_MAX = 2n ** 127n - 1n;
 
@@ -38,6 +40,8 @@ export const CONTRACT_ROUTE_ACTORS: ReadonlyArray<[RegExp, ActorField]> = [
   [/^\/admin\/(?:propose|cancel)$/, "currentAdmin"],
   [/^\/admin\/accept$/, "candidate"],
   [/^\/wallet\/spend-limit\/cancel\/build$/, "caller"],
+  [/^\/upgrade\/propose\/build$/, "proposer"],
+  [/^\/upgrade\/execute\/build$/, "executor"],
 ];
 
 export function createContractRouter(globeWallet: GlobeWalletContract): Router {
@@ -130,6 +134,15 @@ export function createContractRouter(globeWallet: GlobeWalletContract): Router {
       }
     }
   );
+
+  // #175 — the queued guardian addition/removal and when it can be applied.
+  contractRouter.get("/wallet/guardians/pending-change", async (_req, res, next) => {
+    try {
+      res.json({ change: await globeWallet.getPendingGuardianChange() });
+    } catch (err) {
+      next(err);
+    }
+  });
 
   // #51 — guardian set (empty array when none registered).
   contractRouter.get("/wallet/guardians", async (_req, res, next) => {
@@ -448,6 +461,92 @@ export function createContractRouter(globeWallet: GlobeWalletContract): Router {
       try {
         assertValidRequest(req);
         res.json(await globeWallet.buildCancelPendingSpendLimitTx(req.body));
+      } catch (err) {
+        next(err);
+      }
+    }
+  );
+
+  // #175 — apply (permissionless, once ready) or cancel (admin) a queued
+  // guardian change.
+  contractRouter.post(
+    "/wallet/guardians/change/apply/build",
+    rejectUnknownBodyFields(["sourcePublicKey"]),
+    body("sourcePublicKey").custom(isGAddress).withMessage(publicKeyMessage),
+    async (req, res, next) => {
+      try {
+        assertValidRequest(req);
+        res.json(await globeWallet.buildApplyGuardianChangeTx(req.body));
+      } catch (err) {
+        next(err);
+      }
+    }
+  );
+
+  contractRouter.post(
+    "/wallet/guardians/change/cancel/build",
+    rejectUnknownBodyFields(["admin"]),
+    body("admin").custom(isGAddress).withMessage(publicKeyMessage),
+    async (req, res, next) => {
+      try {
+        assertValidRequest(req);
+        res.json(await globeWallet.buildCancelGuardianChangeTx(req.body));
+      } catch (err) {
+        next(err);
+      }
+    }
+  );
+
+  // Recovery quorum (approvals needed) and timelock (ledgers between quorum
+  // and execution). The contract checks threshold against the guardian count.
+  contractRouter.post(
+    "/wallet/recovery/config/build",
+    rejectUnknownBodyFields(["admin", "threshold", "delayInLedgers"]),
+    body("admin").custom(isGAddress).withMessage(publicKeyMessage),
+    body("threshold").isInt({ min: 1, max: 100 }).withMessage("threshold must be an integer from 1 to 100").toInt(),
+    body("delayInLedgers")
+      .isInt({ min: 0, max: U32_MAX })
+      .withMessage("delayInLedgers must be a non-negative 32-bit integer")
+      .toInt(),
+    async (req, res, next) => {
+      try {
+        assertValidRequest(req);
+        res.json(await globeWallet.buildSetRecoveryConfigTx(req.body));
+      } catch (err) {
+        next(err);
+      }
+    }
+  );
+
+  // Timelocked contract upgrade (#186), for holders of the Upgrader role.
+  contractRouter.post(
+    "/upgrade/propose/build",
+    rejectUnknownBodyFields(["proposer", "wasmHash", "delayInLedgers"]),
+    body("proposer").custom(isGAddress).withMessage(publicKeyMessage),
+    body("wasmHash").matches(/^[0-9a-fA-F]{64}$/).withMessage("wasmHash must be a 64-character hex hash"),
+    body("delayInLedgers")
+      .isInt({ min: 0, max: U32_MAX })
+      .withMessage("delayInLedgers must be a non-negative 32-bit integer")
+      .toInt(),
+    async (req, res, next) => {
+      try {
+        assertValidRequest(req);
+        res.json(await globeWallet.buildProposeUpgradeTx(req.body));
+      } catch (err) {
+        next(err);
+      }
+    }
+  );
+
+  contractRouter.post(
+    "/upgrade/execute/build",
+    rejectUnknownBodyFields(["executor", "wasmHash"]),
+    body("executor").custom(isGAddress).withMessage(publicKeyMessage),
+    body("wasmHash").matches(/^[0-9a-fA-F]{64}$/).withMessage("wasmHash must be a 64-character hex hash"),
+    async (req, res, next) => {
+      try {
+        assertValidRequest(req);
+        res.json(await globeWallet.buildExecuteUpgradeTx(req.body));
       } catch (err) {
         next(err);
       }

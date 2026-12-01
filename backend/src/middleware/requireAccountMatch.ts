@@ -23,6 +23,8 @@ const ACTOR_FIELDS = [
   "guardian",
   "candidate",
   "caller",
+  "proposer",
+  "executor",
 ] as const;
 
 export type ActorField = (typeof ACTOR_FIELDS)[number];
