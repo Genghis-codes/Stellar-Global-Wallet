@@ -3,7 +3,6 @@ import { screen, waitFor } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { api } from "@/lib/api";
 import type { PreparedInvocation, SpendAllowance } from "@/lib/api/endpoints/contract";
-import { pendingSpendLimitStore } from "@/lib/contract/spendLimit";
 import { renderWithProviders } from "@/test/render";
 import { SpendLimitsView } from "./SpendLimitsView";
 
@@ -22,35 +21,48 @@ const usdc: SpendAllowance = {
   nextRefillAt: null,
 };
 
-beforeEach(() => {
-  vi.restoreAllMocks();
-  window.localStorage.clear();
-  pendingSpendLimitStore(() => window.localStorage).save(G, {
-    assetCode: "USDC",
-    limit: "5000000000",
-    previousLimit: "1000000000",
-    effectiveAt: new Date(Date.now() + 3 * 3600_000 + 30_000).toISOString(),
-  });
+const queued = () => ({
+  assetCode: "USDC",
+  tokenId: "CUSDC",
+  pending: { limit: "500.0000000", limitStroops: "5000000000", unlimited: false, effectiveAt: new Date(Date.now() + 3 * 3600_000 + 30_000).toISOString() },
 });
 
+beforeEach(() => vi.restoreAllMocks());
+
 describe("pending spend-limit increases", () => {
-  it("shows the countdown and cancels by re-setting the current limit", async () => {
+  it("reads the queued increase from the contract and cancels it", async () => {
     vi.spyOn(api.contract, "spendAllowances").mockResolvedValue([usdc]);
+    const read = vi
+      .spyOn(api.contract, "pendingSpendLimit")
+      .mockResolvedValueOnce(queued())
+      .mockResolvedValue({ ...queued(), pending: null });
     const build = vi
-      .spyOn(api.contract, "buildSetSpendLimit")
+      .spyOn(api.contract, "buildCancelSpendLimit")
       .mockResolvedValue({ xdr: "TX", networkPassphrase: "Test SDF Network ; September 2015" } as PreparedInvocation);
     vi.spyOn(api.contract, "submit").mockResolvedValue({ hash: "h", successful: true });
     renderWithProviders(<SpendLimitsView />);
     expect(await screen.findByText("USDC: 100 USDC → 500 USDC")).toBeInTheDocument();
     expect(screen.getByText("3h 00m")).toBeInTheDocument();
+    expect(read).toHaveBeenCalledWith(G, "USDC", undefined, expect.anything());
     await userEvent.setup().click(screen.getByRole("button", { name: "Cancel increase" }));
-    await waitFor(() => expect(build).toHaveBeenCalledWith(G, "USDC", "100"));
+    await waitFor(() => expect(build).toHaveBeenCalledWith(G, G, "USDC"));
     expect(await screen.findByText("Increase cancelled")).toBeInTheDocument();
-    expect(screen.queryByText("Pending increases")).not.toBeInTheDocument();
+    await waitFor(() => expect(screen.queryByText("Pending increases")).not.toBeInTheDocument());
   });
 
-  it("hides increases the contract already applied", async () => {
-    vi.spyOn(api.contract, "spendAllowances").mockResolvedValue([{ ...usdc, limit: "5000000000" }]);
+  it("shows an unlimited increase", async () => {
+    vi.spyOn(api.contract, "spendAllowances").mockResolvedValue([usdc]);
+    vi.spyOn(api.contract, "pendingSpendLimit").mockResolvedValue({
+      ...queued(),
+      pending: { ...queued().pending, limit: "0", limitStroops: "0", unlimited: true },
+    });
+    renderWithProviders(<SpendLimitsView />);
+    expect(await screen.findByText("USDC: 100 USDC → unlimited")).toBeInTheDocument();
+  });
+
+  it("shows nothing when no increase is queued", async () => {
+    vi.spyOn(api.contract, "spendAllowances").mockResolvedValue([usdc]);
+    vi.spyOn(api.contract, "pendingSpendLimit").mockResolvedValue({ ...queued(), pending: null });
     renderWithProviders(<SpendLimitsView />);
     await screen.findByRole("heading", { name: "USDC" });
     expect(screen.queryByText("Pending increases")).not.toBeInTheDocument();

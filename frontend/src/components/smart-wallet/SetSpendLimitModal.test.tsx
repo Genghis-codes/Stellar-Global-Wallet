@@ -29,35 +29,29 @@ describe("SetSpendLimitModal", () => {
   it("lowers a limit immediately", async () => {
     const build = vi.spyOn(api.contract, "buildSetSpendLimit").mockResolvedValue(prepared);
     vi.spyOn(api.contract, "submit").mockResolvedValue({ hash: "h", successful: true });
-    const onQueued = vi.fn();
-    renderWithProviders(<SetSpendLimitModal allowance={allowance} account={G} onClose={vi.fn()} onQueued={onQueued} />);
+    renderWithProviders(<SetSpendLimitModal allowance={allowance} account={G} onClose={vi.fn()} />);
     const user = userEvent.setup();
     await user.type(screen.getByLabelText("Limit per 24 hours"), "50");
     expect(screen.getByText("Lowering a limit applies immediately.")).toBeInTheDocument();
     await user.click(screen.getByRole("button", { name: "Set limit" }));
     await waitFor(() => expect(build).toHaveBeenCalledWith(G, "USDC", "50"));
-    expect(onQueued).not.toHaveBeenCalled();
     expect(await screen.findByText("Spend limit lowered")).toBeInTheDocument();
   });
 
   it("warns about the 24 h delay and queues an increase", async () => {
-    vi.spyOn(api.contract, "buildSetSpendLimit").mockResolvedValue(prepared);
+    const build = vi.spyOn(api.contract, "buildSetSpendLimit").mockResolvedValue(prepared);
     vi.spyOn(api.contract, "submit").mockResolvedValue({ hash: "h", successful: true });
-    const onQueued = vi.fn();
-    renderWithProviders(<SetSpendLimitModal allowance={allowance} account={G} onClose={vi.fn()} onQueued={onQueued} />);
+    renderWithProviders(<SetSpendLimitModal allowance={allowance} account={G} onClose={vi.fn()} />);
     const user = userEvent.setup();
     await user.click(screen.getByLabelText("Remove the limit"));
     expect(screen.getByRole("status")).toHaveTextContent("24-hour delay");
     await user.click(screen.getByRole("button", { name: "Queue increase" }));
-    await waitFor(() =>
-      expect(onQueued).toHaveBeenCalledWith(
-        expect.objectContaining({ assetCode: "USDC", limit: "0", previousLimit: "1000000000", hash: "h" }),
-      ),
-    );
+    await waitFor(() => expect(build).toHaveBeenCalledWith(G, "USDC", "0"));
+    expect(await screen.findByText("Increase queued")).toBeInTheDocument();
   });
 
   it("refuses a limit below today's spending", async () => {
-    renderWithProviders(<SetSpendLimitModal allowance={allowance} account={G} onClose={vi.fn()} onQueued={vi.fn()} />);
+    renderWithProviders(<SetSpendLimitModal allowance={allowance} account={G} onClose={vi.fn()} />);
     await userEvent.setup().type(screen.getByLabelText("Limit per 24 hours"), "10");
     expect(screen.getByText(/already spent 30/)).toBeInTheDocument();
     expect(screen.getByRole("button", { name: "Set limit" })).toBeDisabled();

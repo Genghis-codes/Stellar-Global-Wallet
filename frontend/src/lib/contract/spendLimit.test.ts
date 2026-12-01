@@ -1,13 +1,9 @@
 import { describe, expect, it } from "vitest";
 import {
-  SPEND_LIMIT_INCREASE_DELAY_MS,
   classifySpendLimitChange,
   parseSpendLimitInput,
-  pendingSpendLimitStore,
 } from "./spendLimit";
 
-const G = "GBRPYHIL2CI3FNQ4BXLFMNDLFJUNPU2HY3ZMFSHONUCEOASW7QC7OX2H";
-const NOW = Date.parse("2026-11-26T12:00:00.000Z");
 
 describe("classifySpendLimitChange", () => {
   it("mirrors the contract's decrease/increase rules", () => {
@@ -46,56 +42,5 @@ describe("parseSpendLimitInput", () => {
 
   it("treats removing the limit as an increase", () => {
     expect(parseSpendLimitInput("ignored", current, true)).toEqual({ limit: "0", stroops: 0n, change: "increase" });
-  });
-});
-
-describe("pendingSpendLimitStore", () => {
-  function memoryStorage(): Storage {
-    const map = new Map<string, string>();
-    return {
-      get length() {
-        return map.size;
-      },
-      clear: () => map.clear(),
-      getItem: (key) => map.get(key) ?? null,
-      key: (index) => [...map.keys()][index] ?? null,
-      removeItem: (key) => void map.delete(key),
-      setItem: (key, value) => void map.set(key, value),
-    };
-  }
-
-  const pending = {
-    assetCode: "USDC",
-    limit: "2000000000",
-    previousLimit: "1000000000",
-    effectiveAt: new Date(NOW + SPEND_LIMIT_INCREASE_DELAY_MS).toISOString(),
-  };
-
-  it("saves, replaces and removes per asset", () => {
-    const storage = memoryStorage();
-    const persistent = pendingSpendLimitStore(() => storage);
-    persistent.save(G, pending);
-    persistent.save(G, { ...pending, limit: "3000000000" });
-    expect(persistent.list(G, NOW)).toEqual([{ ...pending, limit: "3000000000" }]);
-    persistent.remove(G, "USDC");
-    expect(persistent.list(G, NOW)).toEqual([]);
-    expect(storage.length).toBe(0);
-  });
-
-  it("drops matured entries", () => {
-    const storage = memoryStorage();
-    const store = pendingSpendLimitStore(() => storage);
-    store.save(G, pending);
-    expect(store.list(G, NOW + SPEND_LIMIT_INCREASE_DELAY_MS + 1)).toEqual([]);
-    expect(storage.length).toBe(0);
-  });
-
-  it("survives broken or missing storage", () => {
-    const storage = memoryStorage();
-    storage.setItem(`gw.pendingSpendLimits.${G}`, "{not json");
-    expect(pendingSpendLimitStore(() => storage).list(G, NOW)).toEqual([]);
-    const none = pendingSpendLimitStore(() => undefined);
-    none.save(G, pending);
-    expect(none.list(G, NOW)).toEqual([]);
   });
 });

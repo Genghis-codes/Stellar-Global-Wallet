@@ -22,7 +22,7 @@ const allowance = (overrides: Partial<SpendAllowance>): SpendAllowance => ({
 
 beforeEach(() => {
   vi.restoreAllMocks();
-  window.localStorage.clear();
+  vi.spyOn(api.contract, "pendingSpendLimit").mockImplementation(async (_account, assetCode) => ({ assetCode, tokenId: "C", pending: null }));
 });
 
 describe("SpendLimitsView", () => {

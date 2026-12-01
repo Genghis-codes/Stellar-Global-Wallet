@@ -14,8 +14,6 @@ import { phaseLabel, useTxErrorToast } from "@/hooks/useSignAndSubmit";
 export interface PendingIncreasesProps {
   account: string;
   items: PendingSpendLimit[];
-  /** Forget an entry (cancelled, or the countdown finished). */
-  onRemove: (assetCode: string) => void;
 }
 
 function limitLabel(stroops: string, assetCode: string) {
@@ -23,11 +21,10 @@ function limitLabel(stroops: string, assetCode: string) {
 }
 
 /**
- * Queued spend-limit increases with a countdown. Cancelling re-sets the
- * current limit: the contract treats that as a no-op that discards the
- * queued increase (there is no dedicated cancel route in the backend).
+ * Queued spend-limit increases (read from the contract) with a countdown and
+ * a cancel action (POST /contract/wallet/spend-limit/cancel/build).
  */
-export function PendingIncreases({ account, items, onRemove }: PendingIncreasesProps) {
+export function PendingIncreases({ account, items }: PendingIncreasesProps) {
   const toast = useToast();
   const toastError = useTxErrorToast();
   const { execute, phase } = useContractTx();
@@ -38,8 +35,7 @@ export function PendingIncreases({ account, items, onRemove }: PendingIncreasesP
   async function cancel(item: PendingSpendLimit) {
     setCancelling(item.assetCode);
     try {
-      await execute(() => api.contract.buildSetSpendLimit(account, item.assetCode, fromStroops(item.previousLimit)));
-      onRemove(item.assetCode);
+      await execute(() => api.contract.buildCancelSpendLimit(account, account, item.assetCode));
       toast.show({ title: "Increase cancelled", description: `${item.assetCode} keeps its current limit.`, tone: "success" });
     } catch (error) {
       toastError(error, "Couldn't cancel the increase");

@@ -20,7 +20,7 @@ import { SetSpendLimitModal } from "./SetSpendLimitModal";
 export function SpendLimitsView() {
   const account = useCurrentAccount();
   const allowances = useSpendAllowances(account);
-  const pending = usePendingSpendLimits(account);
+  const pending = usePendingSpendLimits(account, allowances.data);
   const [editing, setEditing] = useState<SpendAllowance | null>(null);
 
   return (
@@ -55,14 +55,7 @@ export function SpendLimitsView() {
         />
       ) : (
         <div className="flex flex-col gap-4">
-        <PendingIncreases
-          account={account}
-          // Drop entries the contract has already applied or discarded.
-          items={pending.items.filter((item) =>
-            allowances.data.some((a) => a.assetCode === item.assetCode && a.limit === item.previousLimit),
-          )}
-          onRemove={pending.remove}
-        />
+        <PendingIncreases account={account} items={pending.items} />
         <ul className="flex flex-col gap-3" aria-label="Spend limits">
           {allowances.data.map((allowance) => (
             <li key={allowance.assetCode}>
@@ -90,7 +83,7 @@ export function SpendLimitsView() {
         </ul>
         </div>
       )}
-      <SetSpendLimitModal allowance={editing} account={account} onClose={() => setEditing(null)} onQueued={pending.save} />
+      <SetSpendLimitModal allowance={editing} account={account} onClose={() => setEditing(null)} />
     </>
   );
 }

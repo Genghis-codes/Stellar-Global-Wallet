@@ -1,35 +1,41 @@
 "use client";
 
-import { useCallback, useMemo, useState } from "react";
-import { pendingSpendLimitStore, type PendingSpendLimit } from "@/lib/contract/spendLimit";
+import { useQueries } from "@tanstack/react-query";
+import { api } from "@/lib/api";
+import type { SpendAllowance } from "@/lib/api/endpoints/contract";
+import type { PendingSpendLimit } from "@/lib/contract/spendLimit";
+import { queryKeys } from "@/lib/query/keys";
 
-const store = pendingSpendLimitStore(() => (typeof window === "undefined" ? undefined : window.localStorage));
+/** Re-check queued increases this often (they can be cancelled by a guardian elsewhere). */
+const PENDING_REFRESH_MS = 60_000;
 
 /**
- * Queued (24 h delayed) spend-limit increases this browser submitted for
- * `account`. The backend can't read them back, so they live in localStorage.
+ * Queued (24 h delayed) spend-limit increases for each asset of the wallet,
+ * read from the contract. `previousLimit` is the limit in force until then.
  */
-export function usePendingSpendLimits(account: string) {
-  const [version, setVersion] = useState(0);
-  // `version` re-reads storage after save/remove.
-  // eslint-disable-next-line react-hooks/exhaustive-deps
-  const items = useMemo(() => store.list(account), [account, version]);
-
-  const save = useCallback(
-    (item: PendingSpendLimit) => {
-      store.save(account, item);
-      setVersion((v) => v + 1);
-    },
-    [account],
-  );
-
-  const remove = useCallback(
-    (assetCode: string) => {
-      store.remove(account, assetCode);
-      setVersion((v) => v + 1);
-    },
-    [account],
-  );
-
-  return { items, save, remove };
+export function usePendingSpendLimits(account: string, allowances: SpendAllowance[] | undefined) {
+  const list = allowances ?? [];
+  return useQueries({
+    queries: list.map((allowance) => ({
+      queryKey: queryKeys.contract.pendingLimit(account, allowance.assetCode),
+      queryFn: ({ signal }: { signal: AbortSignal }) => api.contract.pendingSpendLimit(account, allowance.assetCode, undefined, signal),
+      refetchInterval: PENDING_REFRESH_MS,
+    })),
+    combine: (results) => ({
+      items: results.flatMap((result, index): PendingSpendLimit[] => {
+        const pending = result.data?.pending;
+        const allowance = list[index];
+        if (!pending || !allowance) return [];
+        return [
+          {
+            assetCode: allowance.assetCode,
+            limit: pending.unlimited ? "0" : pending.limitStroops,
+            previousLimit: allowance.limit,
+            effectiveAt: pending.effectiveAt,
+          },
+        ];
+      }),
+      isError: results.some((result) => result.isError),
+    }),
+  });
 }

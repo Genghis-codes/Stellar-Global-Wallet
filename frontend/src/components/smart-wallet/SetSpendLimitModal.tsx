@@ -7,7 +7,7 @@ import { Modal } from "@/components/ui/Modal";
 import { useToast } from "@/components/ui/Toast";
 import { api } from "@/lib/api";
 import type { SpendAllowance } from "@/lib/api/endpoints/contract";
-import { SPEND_LIMIT_INCREASE_DELAY_MS, parseSpendLimitInput, type PendingSpendLimit } from "@/lib/contract/spendLimit";
+import { parseSpendLimitInput } from "@/lib/contract/spendLimit";
 import { fromStroops } from "@/lib/stellar/amount";
 import { useContractTx } from "@/hooks/useContractTx";
 import { phaseLabel, useTxErrorToast } from "@/hooks/useSignAndSubmit";
@@ -17,11 +17,9 @@ export interface SetSpendLimitModalProps {
   allowance: SpendAllowance | null;
   account: string;
   onClose: () => void;
-  /** Called when an increase was queued (to start its countdown). */
-  onQueued: (pending: PendingSpendLimit) => void;
 }
 
-export function SetSpendLimitModal({ allowance, account, onClose, onQueued }: SetSpendLimitModalProps) {
+export function SetSpendLimitModal({ allowance, account, onClose }: SetSpendLimitModalProps) {
   const [text, setText] = useState("");
   const [unlimited, setUnlimited] = useState(false);
   const toast = useToast();
@@ -41,15 +39,9 @@ export function SetSpendLimitModal({ allowance, account, onClose, onQueued }: Se
   async function submit() {
     if (!allowance || !input || input.change === "noop") return;
     try {
-      const result = await execute(() => api.contract.buildSetSpendLimit(account, allowance.assetCode, input.limit));
+      // The queued increase is read back from the contract (useContractTx refreshes contract queries).
+      await execute(() => api.contract.buildSetSpendLimit(account, allowance.assetCode, input.limit));
       if (input.change === "increase") {
-        onQueued({
-          assetCode: allowance.assetCode,
-          limit: input.stroops.toString(),
-          previousLimit: allowance.limit,
-          effectiveAt: new Date(Date.now() + SPEND_LIMIT_INCREASE_DELAY_MS).toISOString(),
-          hash: result.hash,
-        });
         toast.show({ title: "Increase queued", description: "The new limit takes effect in 24 hours.", tone: "info" });
       } else {
         toast.show({ title: "Spend limit lowered", tone: "success" });
