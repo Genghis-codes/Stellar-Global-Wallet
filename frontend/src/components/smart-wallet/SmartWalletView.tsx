@@ -8,7 +8,8 @@ import { Card, CardBody, CardHeader } from "@/components/ui/Card";
 import { Skeleton } from "@/components/ui/Skeleton";
 import { useCurrentAccount } from "@/hooks/useAccount";
 import { useAppConfig } from "@/hooks/useServerConfig";
-import { useContractAdmin, useContractStatus, useRecoveryState } from "@/hooks/useSmartWallet";
+import { useContractAdmin, useContractStatus, usePendingUpgrade, useRecoveryState } from "@/hooks/useSmartWallet";
+import { ContractUpgradeCard } from "./ContractUpgradeCard";
 
 const SECTIONS = [
   {
@@ -40,6 +41,8 @@ export function SmartWalletView() {
   const admin = useContractAdmin();
   const recovery = useRecoveryState();
   const contractId = config.data?.contracts.globeWallet.contractId;
+  const isAdmin = admin.data?.admin === account;
+  const upgrade = usePendingUpgrade(isAdmin);
 
   return (
     <>
@@ -109,6 +112,7 @@ export function SmartWalletView() {
             </li>
           ))}
         </ul>
+        {isAdmin && upgrade.isSuccess && <ContractUpgradeCard account={account} pending={upgrade.data} />}
       </div>
     </>
   );

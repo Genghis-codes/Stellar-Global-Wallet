@@ -66,3 +66,13 @@ export function usePendingGuardianChange() {
     staleTime: CONTRACT_STALE_MS,
   });
 }
+
+/** The queued contract upgrade, if any (null when none). */
+export function usePendingUpgrade(enabled = true) {
+  return useQuery({
+    queryKey: queryKeys.contract.upgrade(),
+    queryFn: ({ signal }) => api.contract.pendingUpgrade(signal),
+    staleTime: CONTRACT_STALE_MS,
+    enabled,
+  });
+}
