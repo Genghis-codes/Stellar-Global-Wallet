@@ -70,6 +70,7 @@ export const queryKeys = {
     recovery: () => ["contract", "recovery"] as const,
     assets: (accountId: string) => ["contract", "assets", accountId] as const,
     allowances: (accountId: string) => ["contract", "allowances", accountId] as const,
+    pendingLimit: (accountId: string, assetCode: string) => ["contract", "pendingLimit", accountId, assetCode] as const,
   },
   pendingTxs: {
     all: (accountId: string) => ["pendingTxs", accountId] as const,

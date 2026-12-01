@@ -43,6 +43,21 @@ export interface SpendAllowance {
   nextRefillAt: string | null;
 }
 
+/** GET /wallet/:publicKey/spend-limit/pending/:assetCode — a queued (24 h) increase, if any. */
+export interface PendingSpendLimitResponse {
+  assetCode: string;
+  /** Token contract (SAC) address. */
+  tokenId: string;
+  pending: null | {
+    /** New limit as a decimal amount ("150.0000000"). */
+    limit: string;
+    limitStroops: string;
+    unlimited: boolean;
+    /** When the increase takes effect. */
+    effectiveAt: string;
+  };
+}
+
 export interface RecoveryConfig {
   /** Guardian approvals required for quorum. */
   threshold: number;
@@ -150,6 +165,14 @@ export function contractApi(client: ApiClient) {
       });
     },
 
+    /** The queued increase for one asset; `issuer` is only needed for codes not on the wallet's asset list. */
+    pendingSpendLimit(publicKey: AccountId, assetCode: string, issuer?: string, signal?: AbortSignal) {
+      return client.get<PendingSpendLimitResponse>(
+        `${wallet(publicKey)}/spend-limit/pending/${encodeURIComponent(assetCode)}`,
+        { auth: false, query: { issuer }, signal },
+      );
+    },
+
     async guardians(signal?: AbortSignal): Promise<AccountId[]> {
       const { guardians } = await client.get<{ guardians: AccountId[] }>(`${base}/wallet/guardians`, {
         auth: false,
@@ -174,6 +197,16 @@ export function contractApi(client: ApiClient) {
     /** `limit` is a decimal asset amount ("0" = unlimited). */
     buildSetSpendLimit(user: AccountId, assetCode: string, limit: string) {
       return client.post<PreparedInvocation>(`${base}/wallet/spend-limit/build`, { user, assetCode, limit });
+    },
+
+    /** Discard a queued increase. `caller` is the owner or a guardian (the session account). */
+    buildCancelSpendLimit(caller: AccountId, user: AccountId, assetCode: string, assetIssuer?: string) {
+      return client.post<PreparedInvocation>(`${base}/wallet/spend-limit/cancel/build`, {
+        caller,
+        user,
+        assetCode,
+        ...(assetIssuer ? { assetIssuer } : {}),
+      });
     },
 
     buildAddGuardian(admin: AccountId, guardian: AccountId) {

@@ -73,6 +73,26 @@ describe("contractApi reads", () => {
   });
 });
 
+describe("contractApi queued spend-limit increases", () => {
+  it("reads the pending increase for an asset (issuer optional)", async () => {
+    const pending = { assetCode: "USDC", tokenId: "C1", pending: { limit: "150.0000000", limitStroops: "1500000000", unlimited: false, effectiveAt: "2026-12-02T00:00:00Z" } };
+    const { fetch, contract } = setup(jsonResponse(pending), jsonResponse({ ...pending, pending: null }));
+    await expect(contract.pendingSpendLimit(G, "USDC", GUARDIAN)).resolves.toEqual(pending);
+    expect(fetch.mock.calls[0]![0]).toBe(`${BASE}/wallet/${G}/spend-limit/pending/USDC?issuer=${GUARDIAN}`);
+    await contract.pendingSpendLimit(G, "XLM");
+    expect(fetch.mock.calls[1]![0]).toBe(`${BASE}/wallet/${G}/spend-limit/pending/XLM`);
+  });
+
+  it("builds a cancel for the owner or a guardian", async () => {
+    const { fetch, contract } = setup(jsonResponse(prepared), jsonResponse(prepared));
+    await contract.buildCancelSpendLimit(G, G, "XLM");
+    expect(fetch.mock.calls[0]![0]).toBe(`${BASE}/wallet/spend-limit/cancel/build`);
+    expect(body(fetch)).toEqual({ caller: G, user: G, assetCode: "XLM" });
+    await contract.buildCancelSpendLimit(GUARDIAN, G, "USDC", GUARDIAN);
+    expect(body(fetch, 1)).toEqual({ caller: GUARDIAN, user: G, assetCode: "USDC", assetIssuer: GUARDIAN });
+  });
+});
+
 describe("contractApi builds", () => {
   it("sends the spend limit as a decimal amount", async () => {
     const { fetch, contract } = setup(jsonResponse(prepared));
