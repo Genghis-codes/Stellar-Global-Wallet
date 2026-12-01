@@ -23,6 +23,8 @@ import { assetOptions } from "./AssetPicker";
 import { FeeBumpAction, LOW_FEE_CODES } from "./FeeBumpAction";
 import { SendForm, type SendFormErrors, type SendFormValues } from "./SendForm";
 import { SendReview } from "./SendReview";
+import { QrScanButton } from "@/components/qr/QrScanner";
+import { payRequestHref } from "@/lib/qr/scan";
 import { TxResult } from "./TxResult";
 import { describeTxError } from "./txErrors";
 import { useRecipient } from "./useRecipient";
@@ -236,6 +238,13 @@ export function SendView({ initial }: SendViewProps) {
             self={account}
             submitting={prepare.isPending}
             onSubmit={onSubmit}
+            recipientTools={
+              <QrScanButton
+                onResult={(scan) =>
+                  scan.kind === "recipient" ? setValues((current) => ({ ...current, to: scan.to })) : router.push(payRequestHref(scan.uri))
+                }
+              />
+            }
           />
         )}
         {step.name === "review" && recipient.recipient && (

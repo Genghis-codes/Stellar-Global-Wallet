@@ -17,7 +17,8 @@ const MUXED = new MuxedAccount(new Account(DEST, "0"), "42").accountId();
 const signTransaction = vi.fn();
 
 vi.mock("@/hooks/useAuth", () => ({ useAuth: () => ({ account: G, wallet: { signTransaction } }) }));
-vi.mock("next/navigation", () => ({ useRouter: () => ({ push: vi.fn() }) }));
+const { push } = vi.hoisted(() => ({ push: vi.fn() }));
+vi.mock("next/navigation", () => ({ useRouter: () => ({ push }) }));
 vi.mock("@/lib/stellar/feeBump", () => ({
   needsFeeBump: () => false,
   buildFeeBump: () => "BUMP",
@@ -72,6 +73,23 @@ async function fillForm(amount = "10", to = DEST) {
 }
 
 describe("SendView", () => {
+  it("fills the recipient from a scanned QR code and opens scanned payment requests", async () => {
+    renderWithProviders(<SendView />);
+    const user = userEvent.setup();
+    await user.click(await screen.findByRole("button", { name: "Scan QR" }));
+    // jsdom has no camera, so the scanner offers the paste fallback.
+    await user.click(await screen.findByLabelText("Or paste the code"));
+    await user.paste(`stellar:${DEST}`);
+    await user.click(screen.getByRole("button", { name: "Use" }));
+    expect(screen.getByLabelText("Recipient")).toHaveValue(DEST);
+
+    await user.click(screen.getByRole("button", { name: "Scan QR" }));
+    await user.click(await screen.findByLabelText("Or paste the code"));
+    await user.paste(`web+stellar:pay?destination=${DEST}&amount=2`);
+    await user.click(screen.getByRole("button", { name: "Use" }));
+    expect(push).toHaveBeenCalledWith(`/pay?uri=${encodeURIComponent(`web+stellar:pay?destination=${DEST}&amount=2`)}`);
+  });
+
   it("validates before calling the backend", async () => {
     const precheck = vi.spyOn(api.wallet, "precheck");
     renderWithProviders(<SendView />);

@@ -1,6 +1,6 @@
 "use client";
 
-import type { FormEvent } from "react";
+import type { FormEvent, ReactNode } from "react";
 import { Button } from "@/components/ui/Button";
 import { Card, CardBody, CardFooter } from "@/components/ui/Card";
 import type { NetworkFeesResponse } from "@/lib/api/endpoints/config";
@@ -43,6 +43,8 @@ export interface SendFormProps {
   self: string;
   submitting?: boolean;
   onSubmit: () => void;
+  /** Buttons shown above the recipient field (scan a QR code, pick a contact). */
+  recipientTools?: ReactNode;
 }
 
 /** Step 1 of Send: recipient, asset, amount, memo and fee. */
@@ -61,6 +63,7 @@ export function SendForm({
   self,
   submitting,
   onSubmit,
+  recipientTools,
 }: SendFormProps) {
   const selected = assets.find((option) => option.id === values.assetId);
 
@@ -73,6 +76,7 @@ export function SendForm({
     <Card>
       <form onSubmit={handleSubmit} noValidate aria-label="Send payment">
         <CardBody className="flex flex-col gap-5">
+          {recipientTools && <div className="-mb-3 flex flex-wrap justify-end gap-1">{recipientTools}</div>}
           <RecipientInput
             value={values.to}
             onChange={(to) => onChange({ to })}
