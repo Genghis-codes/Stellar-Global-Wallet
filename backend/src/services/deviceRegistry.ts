@@ -46,6 +46,7 @@ export interface Device {
   createdAt: Date;
   lastSeenAt: Date;
   expiresAt: Date | null;
+  name?: string | null;
 }
 
 export interface DeviceResponse {
@@ -54,6 +55,7 @@ export interface DeviceResponse {
   platform: Platform;
   token: string;
   locale: string;
+  name: string | null;
   created_at: string;
   last_seen_at: string;
   expires_at: string | null;
@@ -86,6 +88,8 @@ export async function ensureDevicesTable(db: Queryable = pool): Promise<void> {
       UNIQUE (account, token)
     )
   `);
+  // User-facing label ("Ada's iPhone"); null until the user names it.
+  await db.query(`ALTER TABLE devices ADD COLUMN IF NOT EXISTS name VARCHAR(64)`);
 }
 
 /**
@@ -101,7 +105,8 @@ export async function upsertDevice(
   platform: Platform,
   token: string,
   locale: string,
-  db: Queryable = pool
+  db: Queryable = pool,
+  name?: string | null
 ): Promise<Device> {
   const expiresAt =
     platform === "expo"
@@ -117,13 +122,15 @@ export async function upsertDevice(
     created_at: Date;
     last_seen_at: Date;
     expires_at: Date | null;
+    name?: string | null;
   }>(
-    `INSERT INTO devices (account, platform, token, locale, expires_at)
-     VALUES ($1, $2, $3, $4, $5)
+    `INSERT INTO devices (account, platform, token, locale, expires_at, name)
+     VALUES ($1, $2, $3, $4, $5, $6)
      ON CONFLICT (account, token)
-     DO UPDATE SET last_seen_at = NOW(), locale = EXCLUDED.locale, expires_at = EXCLUDED.expires_at
+     DO UPDATE SET last_seen_at = NOW(), locale = EXCLUDED.locale, expires_at = EXCLUDED.expires_at,
+                   name = COALESCE(EXCLUDED.name, devices.name)
      RETURNING *`,
-    [account, platform, token, locale, expiresAt]
+    [account, platform, token, locale, expiresAt, name ?? null]
   );
   const row = rows[0];
   return {
@@ -135,6 +142,7 @@ export async function upsertDevice(
     createdAt: row.created_at,
     lastSeenAt: row.last_seen_at,
     expiresAt: row.expires_at,
+    name: row.name ?? null,
   };
 }
 
@@ -166,6 +174,7 @@ export async function listDevices(account: string, db: Pool = pool): Promise<Dev
     created_at: Date;
     last_seen_at: Date;
     expires_at: Date | null;
+    name?: string | null;
   }>(`SELECT * FROM devices WHERE account = $1 ORDER BY created_at DESC`, [account]);
   return rows.map((r) => ({
     id: r.id,
@@ -176,6 +185,7 @@ export async function listDevices(account: string, db: Pool = pool): Promise<Dev
     created_at: r.created_at.toISOString(),
     last_seen_at: r.last_seen_at.toISOString(),
     expires_at: r.expires_at?.toISOString() ?? null,
+    name: r.name ?? null,
   }));
 }
 
@@ -196,6 +206,7 @@ export async function getValidDevicesForAccount(
     created_at: Date;
     last_seen_at: Date;
     expires_at: Date | null;
+    name?: string | null;
   }>(
     `SELECT * FROM devices 
      WHERE account = $1 
@@ -212,6 +223,7 @@ export async function getValidDevicesForAccount(
     created_at: r.created_at.toISOString(),
     last_seen_at: r.last_seen_at.toISOString(),
     expires_at: r.expires_at?.toISOString() ?? null,
+    name: r.name ?? null,
   }));
 }
 
@@ -234,6 +246,7 @@ export async function getValidDevicesForAccounts(
     created_at: Date;
     last_seen_at: Date;
     expires_at: Date | null;
+    name?: string | null;
   }>(
     `SELECT * FROM devices 
      WHERE account IN (${placeholders})
@@ -284,6 +297,7 @@ export function deviceToResponse(device: Device): DeviceResponse {
     created_at: device.createdAt.toISOString(),
     last_seen_at: device.lastSeenAt.toISOString(),
     expires_at: device.expiresAt?.toISOString() ?? null,
+    name: device.name ?? null,
   };
 }
 
@@ -304,4 +318,40 @@ export async function isKnownDevice(
   );
   const fingerprint = deviceFingerprint(token);
   return rows.some((r) => deviceFingerprint(r.token) === fingerprint);
+}
+
+/**
+ * Rename one of the account's devices (null clears the name). Returns the
+ * updated device, or null when it doesn't exist or belongs to someone else.
+ */
+export async function renameDevice(
+  account: string,
+  deviceId: string,
+  name: string | null,
+  db: Queryable = pool
+): Promise<DeviceResponse | null> {
+  const { rows } = await db.query<{
+    id: string;
+    account: string;
+    platform: Platform;
+    token: string;
+    locale: string;
+    created_at: Date;
+    last_seen_at: Date;
+    expires_at: Date | null;
+    name: string | null;
+  }>(`UPDATE devices SET name = $3 WHERE id = $1 AND account = $2 RETURNING *`, [deviceId, account, name]);
+  const r = rows[0];
+  if (!r) return null;
+  return {
+    id: r.id,
+    account: r.account,
+    platform: r.platform,
+    token: r.token,
+    locale: r.locale,
+    name: r.name ?? null,
+    created_at: r.created_at.toISOString(),
+    last_seen_at: r.last_seen_at.toISOString(),
+    expires_at: r.expires_at?.toISOString() ?? null,
+  };
 }

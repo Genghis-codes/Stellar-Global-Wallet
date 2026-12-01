@@ -413,6 +413,14 @@ export const ROUTE_AUTHZ_POLICY: readonly RouteAuthzEntry[] = [
     otherAccountExpectedStatuses: [404],
   },
   {
+    method: "PATCH",
+    path: "/api/v1/me/devices/:id",
+    authzClass: "authenticated-self",
+    rationale: "Renames a push device only when owned by req.user.sub (other account receives 404).",
+    buildRequest: (ctx) => ({ path: `/api/v1/me/devices/${ctx.aliceDeviceId}`, body: { name: "Phone" } }),
+    otherAccountExpectedStatuses: [404],
+  },
+  {
     method: "GET",
     path: "/api/v1/me/email",
     authzClass: "authenticated-self",
