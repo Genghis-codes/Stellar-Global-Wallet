@@ -90,6 +90,16 @@ export interface RecoveryState {
   proposal: RecoveryProposal | null;
 }
 
+/** GET /wallet/guardians/pending-change — a timelocked guardian add/remove waiting to be applied. */
+export interface PendingGuardianChange {
+  guardian: AccountId;
+  /** true = add, false = remove. */
+  add: boolean;
+  readyAtLedger: number;
+  /** Estimated wall-clock time it can be applied; null when unknown. */
+  readyAt: string | null;
+}
+
 export interface ContractStatus {
   sendsPaused: boolean;
   pauser: AccountId | null;
@@ -140,6 +150,14 @@ export function contractApi(client: ApiClient) {
         signal,
       });
       return pendingUpgrade;
+    },
+
+    async pendingGuardianChange(signal?: AbortSignal): Promise<PendingGuardianChange | null> {
+      const { change } = await client.get<{ change: PendingGuardianChange | null }>(`${base}/wallet/guardians/pending-change`, {
+        auth: false,
+        signal,
+      });
+      return change;
     },
 
     async assets(publicKey: AccountId, signal?: AbortSignal): Promise<ContractAsset[]> {
@@ -215,6 +233,29 @@ export function contractApi(client: ApiClient) {
 
     buildRemoveGuardian(admin: AccountId, guardian: AccountId) {
       return client.post<PreparedInvocation>(`${base}/wallet/guardians/remove/build`, { admin, guardian });
+    },
+
+    /** Apply a queued guardian change once it is ready (anyone may). */
+    buildApplyGuardianChange(sourcePublicKey: AccountId) {
+      return client.post<PreparedInvocation>(`${base}/wallet/guardians/change/apply/build`, { sourcePublicKey });
+    },
+
+    buildCancelGuardianChange(admin: AccountId) {
+      return client.post<PreparedInvocation>(`${base}/wallet/guardians/change/cancel/build`, { admin });
+    },
+
+    /** `threshold` 1..100 guardian approvals; `delayInLedgers` between quorum and execution. */
+    buildSetRecoveryConfig(admin: AccountId, threshold: number, delayInLedgers: number) {
+      return client.post<PreparedInvocation>(`${base}/wallet/recovery/config/build`, { admin, threshold, delayInLedgers });
+    },
+
+    /** Queue a contract upgrade (Upgrader role). `wasmHash` is 64 hex characters. */
+    buildProposeUpgrade(proposer: AccountId, wasmHash: string, delayInLedgers: number) {
+      return client.post<PreparedInvocation>(`${base}/upgrade/propose/build`, { proposer, wasmHash, delayInLedgers });
+    },
+
+    buildExecuteUpgrade(executor: AccountId, wasmHash: string) {
+      return client.post<PreparedInvocation>(`${base}/upgrade/execute/build`, { executor, wasmHash });
     },
 
     buildInitiateRecovery(guardian: AccountId, newAdmin: AccountId) {

@@ -93,6 +93,40 @@ describe("contractApi queued spend-limit increases", () => {
   });
 });
 
+describe("contractApi guardian changes, recovery config and upgrades", () => {
+  it("unwraps the pending guardian change", async () => {
+    const change = { guardian: GUARDIAN, add: true, readyAtLedger: 900, readyAt: "2026-12-02T00:00:00Z" };
+    const { fetch, contract } = setup(jsonResponse({ change }), jsonResponse({ change: null }));
+    await expect(contract.pendingGuardianChange()).resolves.toEqual(change);
+    expect(fetch.mock.calls[0]![0]).toBe(`${BASE}/wallet/guardians/pending-change`);
+    await expect(contract.pendingGuardianChange()).resolves.toBeNull();
+  });
+
+  it("posts the documented bodies", async () => {
+    const hash = "ab".repeat(32);
+    const { fetch, contract } = setup(...Array.from({ length: 5 }, () => jsonResponse(prepared)));
+    await contract.buildApplyGuardianChange(GUARDIAN);
+    await contract.buildCancelGuardianChange(G);
+    await contract.buildSetRecoveryConfig(G, 2, 17280);
+    await contract.buildProposeUpgrade(G, hash, 120960);
+    await contract.buildExecuteUpgrade(G, hash);
+    expect(fetch.mock.calls.map((call) => String(call[0]).replace(BASE, ""))).toEqual([
+      "/wallet/guardians/change/apply/build",
+      "/wallet/guardians/change/cancel/build",
+      "/wallet/recovery/config/build",
+      "/upgrade/propose/build",
+      "/upgrade/execute/build",
+    ]);
+    expect([0, 1, 2, 3, 4].map((i) => body(fetch, i))).toEqual([
+      { sourcePublicKey: GUARDIAN },
+      { admin: G },
+      { admin: G, threshold: 2, delayInLedgers: 17280 },
+      { proposer: G, wasmHash: hash, delayInLedgers: 120960 },
+      { executor: G, wasmHash: hash },
+    ]);
+  });
+});
+
 describe("contractApi builds", () => {
   it("sends the spend limit as a decimal amount", async () => {
     const { fetch, contract } = setup(jsonResponse(prepared));

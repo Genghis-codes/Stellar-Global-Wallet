@@ -68,6 +68,7 @@ export const queryKeys = {
     admin: () => ["contract", "admin"] as const,
     upgrade: () => ["contract", "upgrade"] as const,
     recovery: () => ["contract", "recovery"] as const,
+    guardianChange: () => ["contract", "guardianChange"] as const,
     assets: (accountId: string) => ["contract", "assets", accountId] as const,
     allowances: (accountId: string) => ["contract", "allowances", accountId] as const,
     pendingLimit: (accountId: string, assetCode: string) => ["contract", "pendingLimit", accountId, assetCode] as const,
