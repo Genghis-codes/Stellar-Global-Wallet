@@ -181,7 +181,14 @@ jest.mock("../../src/db", () => {
     }
     return { rows: [], rowCount: 0 };
   });
-  return { pool: { query } };
+  const db = { query };
+  return {
+    pool: db,
+    rawPool: db,
+    withAccountContext: async (_account: string, fn: (tx: typeof db) => unknown) => fn(db),
+    withServiceRole: async (fn: (tx: typeof db) => unknown) => fn(db),
+    runWithRequestAccount: (_account: string, fn: () => unknown) => fn(),
+  };
 });
 
 jest.mock("../../src/services/sessionStore", () => ({

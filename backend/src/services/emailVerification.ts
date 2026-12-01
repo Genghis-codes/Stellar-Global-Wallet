@@ -53,6 +53,9 @@ export async function ensureVerifiedEmailsTable(db: Queryable = pool): Promise<v
       UNIQUE (account)
     )
   `);
+  // An address change keeps the verified email in force until the new one is
+  // confirmed; the candidate waits here.
+  await db.query(`ALTER TABLE verified_emails ADD COLUMN IF NOT EXISTS pending_email TEXT`);
 }
 
 // ── Errors ─────────────────────────────────────────────────────────────────
@@ -149,10 +152,11 @@ export async function verifyToken(
   const { rows } = await db.query<{
     account: string;
     email: string;
+    pending_email: string | null;
     verified: boolean;
     token_expires_at: Date;
   }>(
-    `SELECT account, email, verified, token_expires_at
+    `SELECT account, email, pending_email, verified, token_expires_at
      FROM verified_emails
      WHERE token = $1`,
     [token]
@@ -181,15 +185,17 @@ export async function verifyToken(
     throw new EmailTokenExpiredError();
   }
 
+  // A confirmed change replaces the old address; otherwise this verifies it.
+  const email = row.pending_email ?? row.email;
   await db.query(
     `UPDATE verified_emails
-     SET verified = TRUE, token = NULL, token_expires_at = NULL, updated_at = NOW()
+     SET email = $2, pending_email = NULL, verified = TRUE, token = NULL, token_expires_at = NULL, updated_at = NOW()
      WHERE account = $1`,
-    [row.account]
+    [row.account, email]
   );
 
-  console.log(`[email-verification] email ${row.email} verified for account ${row.account}`);
-  return { account: row.account, email: row.email };
+  console.log(`[email-verification] email verified for account ${row.account}`);
+  return { account: row.account, email };
 }
 
 /**
@@ -207,4 +213,68 @@ export async function getVerifiedEmail(
 
   if (!rows[0]?.verified) return null;
   return rows[0].email;
+}
+
+/**
+ * Start changing the account's email. A verified address stays in force
+ * (and keeps receiving alerts) until the new one is confirmed through the
+ * link sent to it; without a verified address this is a plain (re)register.
+ */
+export async function requestEmailChange(
+  account: string,
+  rawEmail: string,
+  locale = "en",
+  db: Queryable = pool
+): Promise<{ pendingEmail: string }> {
+  const email = normaliseEmail(rawEmail);
+  const { rows } = await db.query<{ email: string; verified: boolean }>(
+    `SELECT email, verified FROM verified_emails WHERE account = $1`,
+    [account]
+  );
+  if (!rows[0]?.verified) {
+    await sendVerificationEmail(account, email, locale, db);
+    return { pendingEmail: email };
+  }
+  if (rows[0].email === email) {
+    throw new EmailAlreadyVerifiedError();
+  }
+
+  const token = crypto.randomBytes(32).toString("hex");
+  const expiresAt = new Date(Date.now() + TOKEN_TTL_HOURS * 60 * 60 * 1000);
+  await db.query(
+    `UPDATE verified_emails
+     SET pending_email = $2, token = $3, token_expires_at = $4, updated_at = NOW()
+     WHERE account = $1`,
+    [account, email, token, expiresAt]
+  );
+
+  const verificationUrl = `${BASE_URL}/verify-email?token=${token}`;
+  const subject = tNotification("email.verify.subject", locale);
+  const text = tNotification("email.verify.body", locale, {
+    expiresInHours: String(TOKEN_TTL_HOURS),
+    verificationUrl,
+  });
+  await getEmailProvider().send({ to: email, subject, text });
+  return { pendingEmail: email };
+}
+
+/** Remove the account's email (verified or pending). True when one existed. */
+export async function removeEmail(account: string, db: Queryable = pool): Promise<boolean> {
+  const { rowCount } = await db.query(`DELETE FROM verified_emails WHERE account = $1`, [account]);
+  return (rowCount ?? 0) > 0;
+}
+
+/** Verified email (or null) plus any address awaiting confirmation. */
+export async function getEmailStatus(
+  account: string,
+  db: Queryable = pool
+): Promise<{ email: string | null; verified: boolean; pendingEmail: string | null }> {
+  const { rows } = await db.query<{ email: string; verified: boolean; pending_email: string | null }>(
+    `SELECT email, verified, pending_email FROM verified_emails WHERE account = $1`,
+    [account]
+  );
+  const row = rows[0];
+  if (!row) return { email: null, verified: false, pendingEmail: null };
+  if (!row.verified) return { email: null, verified: false, pendingEmail: row.email };
+  return { email: row.email, verified: true, pendingEmail: row.pending_email ?? null };
 }

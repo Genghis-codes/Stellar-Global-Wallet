@@ -430,6 +430,24 @@ export const ROUTE_AUTHZ_POLICY: readonly RouteAuthzEntry[] = [
     }),
   },
   {
+    method: "PUT",
+    path: "/api/v1/me/email",
+    authzClass: "authenticated-self",
+    rationale: "Starts an email change strictly for req.user.sub.",
+    buildRequest: () => ({
+      path: "/api/v1/me/email",
+      body: { email: "alice.new@example.com" },
+    }),
+  },
+  {
+    method: "DELETE",
+    path: "/api/v1/me/email",
+    authzClass: "authenticated-self",
+    rationale: "Removes the email strictly for req.user.sub (another account has none: 404).",
+    buildRequest: () => ({ path: "/api/v1/me/email" }),
+    otherAccountExpectedStatuses: [404],
+  },
+  {
     method: "POST",
     path: "/api/v1/me/email/verify",
     authzClass: "authenticated-self",
@@ -797,6 +815,43 @@ export const ROUTE_AUTHZ_POLICY: readonly RouteAuthzEntry[] = [
     rationale: "Public Soroban contract read for single-asset spend allowance.",
     buildRequest: (ctx) => ({
       path: `/api/v1/contract/wallet/${ctx.alice.publicKey()}/spend-allowance/XLM`,
+    }),
+  },
+  {
+    method: "GET",
+    path: "/api/v1/account/:publicKey/claimable-balances",
+    authzClass: "public",
+    rationale: "Public Horizon read of claimable balances claimable by the account.",
+    buildRequest: (ctx) => ({ path: `/api/v1/account/${ctx.alice.publicKey()}/claimable-balances` }),
+  },
+  {
+    method: "POST",
+    path: "/api/v1/account/:publicKey/claimable-balances/:balanceId/claim/build",
+    authzClass: "authenticated-account-scoped",
+    rationale: "Builds an unsigned claim for the path account only.",
+    buildRequest: (ctx) => ({
+      path: `/api/v1/account/${ctx.alice.publicKey()}/claimable-balances/${"0".repeat(72)}/claim/build`,
+      body: {},
+    }),
+  },
+  {
+    method: "POST",
+    path: "/api/v1/account/:publicKey/claimable-balances/:balanceId/reclaim/build",
+    authzClass: "authenticated-account-scoped",
+    rationale: "Builds an unsigned reclaim for the path account only.",
+    buildRequest: (ctx) => ({
+      path: `/api/v1/account/${ctx.alice.publicKey()}/claimable-balances/${"0".repeat(72)}/reclaim/build`,
+      body: {},
+    }),
+  },
+  {
+    method: "POST",
+    path: "/api/v1/account/:publicKey/close/build",
+    authzClass: "authenticated-account-scoped",
+    rationale: "Builds the close-account sequence for the path account only (moves funds, merges).",
+    buildRequest: (ctx) => ({
+      path: `/api/v1/account/${ctx.alice.publicKey()}/close/build`,
+      body: { destination: ctx.bob.publicKey() },
     }),
   },
   {
