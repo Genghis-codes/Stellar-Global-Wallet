@@ -32,7 +32,7 @@
 use soroban_sdk::{
     auth::{Context, CustomAccountInterface},
     contract, contracterror, contractimpl, contracttype,
-    crypto::Hash,
+    crypto::Hash, panic_with_error,
     Bytes, BytesN, Env, Symbol, Vec,
 };
 
@@ -130,15 +130,19 @@ pub struct PasskeyAccount;
 
 #[contractimpl]
 impl PasskeyAccount {
-    /// Register the first admin passkey. Callable once; deploy and call it in
-    /// the same transaction so nobody can front-run the first signer.
-    pub fn init(env: Env, id: Bytes, public_key: BytesN<65>) -> Result<(), PasskeyError> {
+    /// Register the first admin passkey. Runs atomically as part of the
+    /// deployment (`deploy_v2` / `stellar contract deploy -- --id .. --public_key ..`),
+    /// so there is no window in which an uninitialized account exists and
+    /// anyone could register their own passkey first. There is deliberately
+    /// no public `init` entrypoint.
+    pub fn __constructor(env: Env, id: Bytes, public_key: BytesN<65>) {
         if env.storage().instance().has(&DataKey::AdminCount) {
-            return Err(PasskeyError::AlreadyInitialized);
+            panic_with_error!(&env, PasskeyError::AlreadyInitialized);
         }
-        Self::put_signer(&env, &id, &public_key, SignerRole::Admin, 0)?;
+        if let Err(e) = Self::put_signer(&env, &id, &public_key, SignerRole::Admin, 0) {
+            panic_with_error!(&env, e);
+        }
         env.storage().instance().set(&DataKey::AdminCount, &1u32);
-        Ok(())
     }
 
     /// Add a signer. Needs this account's own auth, i.e. an admin passkey.
@@ -392,3 +396,59 @@ pub fn normalize_s(env: &Env, sig: &BytesN<64>) -> BytesN<64> {
     BytesN::from_array(env, &raw)
 }
 
+
+#[cfg(test)]
+mod constructor_tests {
+    use super::*;
+    use soroban_sdk::{IntoVal, Val};
+
+    fn admin_key(env: &Env) -> BytesN<65> {
+        let mut raw = [7u8; 65];
+        raw[0] = 0x04;
+        BytesN::from_array(env, &raw)
+    }
+
+    #[test]
+    fn deployed_account_is_already_initialized() {
+        let env = Env::default();
+        let id = Bytes::from_array(&env, &[1, 2, 3]);
+        let pk = admin_key(&env);
+        let addr = env.register(PasskeyAccount, (id.clone(), pk.clone()));
+        let client = PasskeyAccountClient::new(&env, &addr);
+        assert_eq!(env.as_contract(&addr, || PasskeyAccount::admin_count(&env)), 1);
+        let signer = client.get_signer(&id).unwrap();
+        assert_eq!(signer.role, SignerRole::Admin);
+        assert_eq!(signer.public_key, pk);
+    }
+
+    #[test]
+    fn separate_init_call_is_impossible() {
+        let env = Env::default();
+        let addr = env.register(
+            PasskeyAccount,
+            (Bytes::from_array(&env, &[1]), admin_key(&env)),
+        );
+        let attacker_id = Bytes::from_array(&env, &[9, 9]);
+        let args: Vec<Val> = (attacker_id.clone(), admin_key(&env)).into_val(&env);
+        for name in ["init", "__constructor"] {
+            let res = env.try_invoke_contract::<(), soroban_sdk::Error>(
+                &addr,
+                &Symbol::new(&env, name),
+                args.clone(),
+            );
+            assert!(res.is_err(), "{name} must not be callable after deploy");
+        }
+        let client = PasskeyAccountClient::new(&env, &addr);
+        assert!(client.get_signer(&attacker_id).is_none());
+    }
+
+    #[test]
+    #[should_panic]
+    fn constructor_rejects_invalid_public_key() {
+        let env = Env::default();
+        env.register(
+            PasskeyAccount,
+            (Bytes::from_array(&env, &[1]), BytesN::from_array(&env, &[0u8; 65])),
+        );
+    }
+}
