@@ -16,6 +16,26 @@ npm run type-check
 The `.env.example` points at a real testnet contract with a demo user, so read
 endpoints work without deploying anything.
 
+## Database observability
+
+The DB layer (`src/db.ts`) exposes connection pool metrics and logs slow
+queries so pool exhaustion and pathological queries are visible in production.
+
+### Pool metrics
+
+Pool gauges are reported for the connection pool:
+
+- `db_pool_total` — total connections in the pool.
+- `db_pool_idle` — idle connections available for checkout.
+- `db_pool_waiting` — requests waiting for a connection (non-zero indicates
+  pool exhaustion).
+
+### Slow query logging
+
+Queries whose execution time exceeds a configurable threshold are logged with
+their duration and query text. Configure the threshold via the
+`DB_SLOW_QUERY_THRESHOLD_MS` environment variable (defaults to `500` ms).
+
 ## Testnet reset handling
 
 Testnet is periodically reset, which wipes deployed contracts and funded
