@@ -16,6 +16,30 @@ npm run type-check
 The `.env.example` points at a real testnet contract with a demo user, so read
 endpoints work without deploying anything.
 
+## Network enforcement
+
+Every submit path validates the request envelope against the configured
+network passphrase via `src/utils/networkCheck.ts` and
+`src/utils/networkScope.ts`. Envelopes signed for a different network (for
+example a mainnet envelope sent to a testnet deployment) are rejected before
+they reach the network, so mixed-network requests cannot be submitted.
+
+## Migrations
+
+Database migrations live in `src/migrations` and are applied by
+`src/migrations/runner.ts`. The runner takes an advisory lock so concurrent
+instances cannot apply migrations at the same time.
+
+```bash
+npm run migrate                 # apply pending up migrations
+npm run migrate -- --dry-run    # print pending migrations/SQL without applying
+npm run migrate -- --down       # roll back the most recent migration
+```
+
+Each migration ships with a matching `down` script so a failed deploy can be
+rolled back. `--dry-run` reports the migrations and SQL that would run and
+never mutates the database.
+
 ## Testnet reset handling
 
 Testnet is periodically reset, which wipes deployed contracts and funded
