@@ -16,6 +16,19 @@ npm run type-check
 The `.env.example` points at a real testnet contract with a demo user, so read
 endpoints work without deploying anything.
 
+## Startup configuration validation
+
+On startup the service validates every environment variable against a schema
+and prints a redacted summary of the resolved configuration (secrets and
+tokens are masked).
+
+- **Unknown variables fail fast.** Any variable using the project's expected
+  prefix that is not part of the schema (for example a typo such as
+  `STELLAR_CONTRACT_IDD`) is reported with a clear error and the process exits
+  instead of silently falling back to defaults.
+- **Redacted summary.** Validated values are logged at startup with sensitive
+  fields masked, so misconfiguration is visible without leaking secrets.
+
 ## Database observability
 
 The DB layer (`src/db.ts`) exposes connection pool metrics and logs slow
