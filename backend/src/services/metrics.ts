@@ -268,51 +268,16 @@ export const metrics = {
       "Claimable balance notifications emitted, by kind and outcome"
     )
   ),
-
-  // #287 — Fee estimate accuracy tracking.
-
-  /** #287 — Histogram of actual/estimated fee ratios, by kind (classic/soroban). */
-  feeAccuracyRatio: register(
-    new Histogram(
-      "fee_estimate_accuracy_ratio",
-      "Ratio of actual fee to estimated fee (actual/estimated) per submission, by kind",
-      [0.5, 0.75, 0.9, 0.95, 1.0, 1.05, 1.1, 1.25, 1.5, 2.0, 5.0]
-    )
-  ),
-  /** #287 — Total fee estimate samples recorded, by kind and band (under/ok/over). */
-  feeAccuracySamples: register(
-    new Counter("fee_estimate_accuracy_samples_total", "Fee estimate samples by kind and band")
-  ),
-  /** #287 — Drift alerts fired when the under-estimate rate exceeded the threshold. */
-  feeDriftAlerts: register(
+  /** Identical in-flight Horizon GETs served by one shared upstream request. */
+  horizonCoalescedGets: register(
     new Counter(
-      "fee_estimate_drift_alerts_total",
-      "Fee estimate drift alerts fired when the under-estimate rate exceeded the threshold"
+      "horizon_coalesced_gets_total",
+      "In-flight Horizon GET callers that joined an identical upstream request"
     )
   ),
-
-  // #195 — Fee-sponsorship budget and abuse tracking.
-
-  /** #195 — Stroops charged to the global sponsor account today, by outcome. */
-  feeSponsorSpendTotal: register(
-    new Counter(
-      "fee_sponsor_spend_stroops_total",
-      "Stroops charged to the global fee-sponsor account today, by outcome"
-    )
-  ),
-  /** #195 — Sponsorship requests denied (budget exhausted or abuse block), by reason. */
-  feeSponsorBlocked: register(
-    new Counter(
-      "fee_sponsor_blocked_total",
-      "Sponsorship requests blocked, by reason (budget_cap | abuse)"
-    )
-  ),
-  /** #195 — Current global daily usage as a fraction of the cap (0–1). Updated on each charge. */
-  feeSponsorDailyUsageFraction: register(
-    new Gauge(
-      "fee_sponsor_daily_usage_fraction",
-      "Global fee-sponsor daily spend as a fraction of the configured cap (0 = none, 1 = exhausted)"
-    )
+  /** Horizon GETs currently in flight upstream (single-flight leaders). */
+  horizonInflightGets: register(
+    new Gauge("horizon_inflight_gets", "Horizon GET requests currently in flight upstream")
   ),
 };
 
