@@ -72,6 +72,7 @@ import {
   validateHorizonTransactionLookup,
   validateHorizonTransactionsPage,
 } from "./upstreamValidation";
+import { recordFeeEstimate } from "./feeAccuracy";
 
 // Re-exported for backward compatibility — this used to be declared locally
 // here. The canonical definition now lives in packages/types (issue #107)
@@ -1049,6 +1050,25 @@ export class StellarService {
         status: response.successful ? "success" : "failed",
         ledger: response.ledger,
       });
+      // #287 — record classic fee estimate vs actual for accuracy tracking.
+      // Best-effort: a missing fee_charged is not an error.
+      try {
+        const responseAny = response as unknown as Record<string, unknown>;
+        const feeCharged =
+          responseAny["fee_charged"] !== undefined
+            ? String(responseAny["fee_charged"])
+            : undefined;
+        if (feeCharged && /^\d+$/.test(feeCharged)) {
+          recordFeeEstimate({
+            hash: response.hash,
+            kind: "classic",
+            estimatedFee: parsed.transaction.fee,
+            actualFee: feeCharged,
+          });
+        }
+      } catch {
+        // Metrics are best-effort; never fail a confirmed transaction.
+      }
       return { hash: response.hash, ledger: response.ledger, successful: response.successful };
     } catch (err) {
       // A gateway timeout says nothing about whether the transaction landed.
