@@ -56,3 +56,17 @@ export function rejectUnknownBodyFields(allowed: readonly string[]) {
     );
   };
 }
+
+/**
+ * Registry of routes that must enforce deny-by-default body validation.
+ * Kept next to the middleware so tests can assert every build/submit route
+ * attaches `rejectUnknownBodyFields` and rejects unknown fields with 400.
+ */
+export const VALIDATED_ROUTES: ReadonlyArray<{
+  method: string;
+  path: string;
+  allowedFields: readonly string[];
+}> = [
+  { method: "post", path: "/api/build", allowedFields: ["sourcePublicKey", "operations", "network"] },
+  { method: "post", path: "/api/submit", allowedFields: ["signedXdr", "network"] },
+];

@@ -34,6 +34,104 @@ export interface SpanRecord {
   events: SpanEvent[];
 }
 
+/**
+ * Allowlist of span attribute keys that are safe to record.
+ * Any attribute not present here is dropped before it reaches a span,
+ * preventing addresses, secrets, and other PII from leaking into traces.
+ */
+export const ALLOWED_SPAN_ATTRIBUTES: ReadonlySet<string> = new Set([
+  "http.method",
+  "http.route",
+  "http.target",
+  "http.status_code",
+  "http.scheme",
+  "http.host",
+  "http.user_agent",
+  "http.request_content_length",
+  "http.response_content_length",
+  "rpc.system",
+  "rpc.service",
+  "rpc.method",
+  "db.system",
+  "db.operation",
+  "db.name",
+  "error",
+  "error.type",
+  "error.code",
+  "error.message",
+  "exception.type",
+  "exception.message",
+  "exception.stacktrace",
+  "span.kind",
+  "component",
+  "operation",
+  "service.name",
+  "service.version",
+  "deployment.environment",
+  "request.id",
+  "request.method",
+  "request.path",
+  "response.status_code",
+  "duration_ms",
+  "retry.count",
+  "cache.hit",
+  "wallet.network",
+  "wallet.operation",
+]);
+
+/**
+ * Scrub a single attribute value. Strings that look like Stellar addresses,
+ * bearer tokens, or other secrets are redacted even when the key is allowed.
+ */
+function scrubValue(value: unknown): string | number | boolean | undefined {
+  if (typeof value === "number" || typeof value === "boolean") {
+    return value;
+  }
+  if (typeof value !== "string") {
+    return undefined;
+  }
+  // Stellar public keys (G...) and secret seeds (S...) are 56-char base32 strings.
+  if (/\b[GS][A-Z2-7]{55}\b/.test(value)) {
+    return "[REDACTED]";
+  }
+  // Bearer tokens / JWTs / API keys.
+  if (/\bBearer\s+\S+/i.test(value) || /\beyJ[A-Za-z0-9_-]+\.[A-Za-z0-9_-]+\.[A-Za-z0-9_-]+\b/.test(value)) {
+    return "[REDACTED]";
+  }
+  return value;
+}
+
+/**
+ * Filter and scrub a set of attributes against the allowlist.
+ */
+export function scrubAttributes(
+  attrs: Record<string, unknown>
+): Record<string, string | number | boolean> {
+  const result: Record<string, string | number | boolean> = {};
+  for (const [key, raw] of Object.entries(attrs)) {
+    if (!ALLOWED_SPAN_ATTRIBUTES.has(key)) continue;
+    const value = scrubValue(raw);
+    if (value !== undefined) {
+      result[key] = value;
+    }
+  }
+  return result;
+}
+
+/**
+ * Determine whether a trace should be sampled based on the
+ * TELEMETRY_SAMPLE_RATE env var (0..1). Defaults to 1 (sample everything).
+ */
+export function shouldSample(): boolean {
+  const raw = process.env.TELEMETRY_SAMPLE_RATE;
+  if (raw === undefined || raw === "") return true;
+  const rate = Number(raw);
+  if (!Number.isFinite(rate) || rate < 0) return true;
+  if (rate >= 1) return true;
+  if (rate <= 0) return false;
+  return Math.random() < rate;
+}
+
 export class Span {
   readonly traceId: string;
   readonly spanId: string;
@@ -46,6 +144,7 @@ export class Span {
   status: SpanStatus = { code: "UNSET" };
   attributes: Record<string, string | number | boolean> = {};
   events: SpanEvent[] = [];
+  private sampled: boolean;
 
   constructor(
     name: string,
@@ -55,6 +154,7 @@ export class Span {
       parentId?: string;
       kind?: SpanKind;
       attributes?: Record<string, string | number | boolean>;
+      sampled?: boolean;
     } = {}
   ) {
     this.name = name;
@@ -63,18 +163,20 @@ export class Span {
     this.parentId = options.parentId;
     this.kind = options.kind ?? "INTERNAL";
     this.startTimeMs = Date.now();
+    this.sampled = options.sampled ?? shouldSample();
     if (options.attributes) {
-      Object.assign(this.attributes, options.attributes);
+      Object.assign(this.attributes, scrubAttributes(options.attributes));
     }
   }
 
   setAttribute(key: string, value: string | number | boolean): this {
-    this.attributes[key] = value;
+    const scrubbed = scrubAttributes({ [key]: value });
+    Object.assign(this.attributes, scrubbed);
     return this;
   }
 
   setAttributes(attrs: Record<string, string | number | boolean>): this {
-    Object.assign(this.attributes, attrs);
+    Object.assign(this.attributes, scrubAttributes(attrs));
     return this;
   }
 
@@ -100,7 +202,7 @@ export class Span {
     this.events.push({
       name,
       timeMs: Date.now(),
-      attributes,
+      attributes: attributes ? scrubAttributes(attributes) : undefined,
     });
     return this;
   }
@@ -114,7 +216,9 @@ export class Span {
     } else if (this.status.code === "UNSET") {
       this.status = { code: "OK" };
     }
-    telemetryRegistry.record(this.toRecord());
+    if (this.sampled) {
+      telemetryRegistry.record(this.toRecord());
+    }
   }
 
   toRecord(): SpanRecord {
