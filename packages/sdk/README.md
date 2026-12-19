@@ -137,6 +137,22 @@ await client.request('/api/v1/wallet/submit', {
 All failures reject with typed errors from the SDK error-code catalogue, so
 callers can branch on `code` instead of parsing messages.
 
+## SEP-41 token helpers
+
+`token/index.ts` exposes read helpers for SEP-41 tokens that simulate the
+contract via Soroban RPC: `getTokenBalance`, `getTokenDecimals` and
+`getTokenName`. Results are cached per contract id so repeated reads do not
+re-simulate, and balances are normalised with the token's decimals.
+
+```ts
+import { getTokenBalance, getTokenDecimals, getTokenName } from '@globe-wallet/sdk';
+
+const decimals = await getTokenDecimals(rpc, contractId);
+const name = await getTokenName(rpc, contractId);
+const balance = await getTokenBalance(rpc, contractId, accountId);
+// balance is a decimal string, e.g. "12.5000000" for 7 decimals
+```
+
 ## Lookalike detection
 
 `security/lookalike.ts` flags addresses, asset codes and domains that are
