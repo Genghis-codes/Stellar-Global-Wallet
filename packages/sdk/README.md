@@ -33,6 +33,22 @@ is the generated Soroban contract client; see `createGlobeWalletClient`.)
 Errors are thrown as `ApiError` with `status`, `code` and `message` taken
 from the backend's `{ error: { code, message } }` envelope.
 
+## Amount formatting
+
+Amounts are always handled as strings (never floating point) and formatted per
+locale with `Intl.NumberFormat` from `packages/sdk/src/format`:
+
+```ts
+import { formatAmount } from '@globe-wallet/sdk';
+
+formatAmount('1234.5', { locale: 'en-US' }); // "1,234.5"
+formatAmount('1234.5', { locale: 'de-DE' }); // "1.234,5"
+```
+
+Decimal separators, grouping and digit shapes follow the requested locale, so
+`de-DE` renders comma decimals while `en-US` renders dot decimals. Pass the
+amount as a string to avoid precision loss on large or high-precision values.
+
 ## Token storage
 
 The SDK never persists tokens itself. Supply a `TokenStore` that matches the
