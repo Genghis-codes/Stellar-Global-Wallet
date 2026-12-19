@@ -32,9 +32,10 @@ export interface Sep10Deps {
 /**
  * Defence in depth before asking the user to sign: a SEP-10 challenge is a
  * sequence-0 transaction made only of manage_data operations, the first of
- * which is sourced by the client account. Anything else could be a real
- * transaction disguised as a login, so refuse to sign it. (The backend
- * performs the full SEP-10 verification on submit.)
+ * which is sourced by the client account, and it must carry valid time
+ * bounds. Anything else could be a real transaction disguised as a login, so
+ * refuse to sign it. (The backend performs the full SEP-10 verification on
+ * submit.)
  */
 export function assertLooksLikeChallenge(xdr: string, account: string, networkPassphrase: string): void {
   let tx: Transaction;
@@ -51,6 +52,19 @@ export function assertLooksLikeChallenge(xdr: string, account: string, networkPa
   }
   if (tx.operations[0]?.source !== account) {
     throw new Sep10Error("The sign-in challenge is not for this account.");
+  }
+  const timeBounds = tx.timeBounds;
+  if (!timeBounds) {
+    throw new Sep10Error("The sign-in challenge is missing time bounds.");
+  }
+  const minTime = Number(timeBounds.minTime);
+  const maxTime = Number(timeBounds.maxTime);
+  if (!Number.isFinite(minTime) || !Number.isFinite(maxTime) || maxTime <= 0 || maxTime <= minTime) {
+    throw new Sep10Error("The sign-in challenge has invalid time bounds.");
+  }
+  const now = Math.floor(Date.now() / 1000);
+  if (now < minTime || now > maxTime) {
+    throw new Sep10Error("The sign-in challenge has expired or is not yet valid.");
   }
 }
 

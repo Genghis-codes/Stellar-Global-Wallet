@@ -11,13 +11,19 @@ const server = Keypair.random();
 const user = Keypair.random();
 const PASS = Networks.TESTNET;
 
-function challengeXdr(opts: { source?: string; sequence?: string } = {}) {
+function challengeXdr(opts: { source?: string; sequence?: string; extraOp?: boolean; timeBounds?: boolean } = {}) {
   const account = new Account(server.publicKey(), opts.sequence ?? "-1");
-  const builder = new TransactionBuilder(account, { fee: "100", networkPassphrase: PASS }).setTimeout(300);
+  const builder = new TransactionBuilder(account, { fee: "100", networkPassphrase: PASS });
+  if (opts.timeBounds !== false) builder.setTimeout(300);
   builder.addOperation(
     Operation.manageData({ name: "localhost auth", value: "nonce", source: opts.source ?? user.publicKey() }),
   );
   builder.addOperation(Operation.manageData({ name: "web_auth_domain", value: "localhost", source: server.publicKey() }));
+  if (opts.extraOp) {
+    builder.addOperation(
+      Operation.payment({ destination: server.publicKey(), asset: "native", amount: "1", source: user.publicKey() }),
+    );
+  }
   const tx = builder.build();
   tx.sign(server);
   return tx.toXDR();
@@ -66,6 +72,18 @@ describe("assertLooksLikeChallenge", () => {
     );
     expect(() => assertLooksLikeChallenge(challengeXdr({ sequence: "5" }), user.publicKey(), PASS)).toThrow(/sequence/);
   });
+
+  it("rejects a tampered challenge containing a payment operation", () => {
+    expect(() => assertLooksLikeChallenge(challengeXdr({ extraOp: true }), user.publicKey(), PASS)).toThrow(
+      /manage_data/,
+    );
+  });
+
+  it("rejects a challenge without time bounds", () => {
+    expect(() => assertLooksLikeChallenge(challengeXdr({ timeBounds: false }), user.publicKey(), PASS)).toThrow(
+      /time bounds/,
+    );
+  });
 });
 
 describe("signInWithSep10", () => {
@@ -100,6 +118,18 @@ describe("signInWithSep10", () => {
       signInWithSep10({ wallet: w, auth, tokens: new MemoryTokenStore(), networkPassphrase: PASS }),
     ).rejects.toThrow(/different Stellar network/);
     expect(w.signTransaction).not.toHaveBeenCalled();
+  });
+
+  it("does not sign a tampered challenge containing a payment operation", async () => {
+    const w = wallet();
+    const auth = authApi({
+      getChallenge: vi.fn(async () => ({ transaction: challengeXdr({ extraOp: true }), networkPassphrase: PASS })),
+    });
+    await expect(
+      signInWithSep10({ wallet: w, auth, tokens: new MemoryTokenStore(), networkPassphrase: PASS }),
+    ).rejects.toThrow(/manage_data/);
+    expect(w.signTransaction).not.toHaveBeenCalled();
+    expect(auth.submitChallenge).not.toHaveBeenCalled();
   });
 
   it("does not store a session issued for another account", async () => {
