@@ -1,9 +1,9 @@
 import * as StellarSdk from "@stellar/stellar-sdk";
 
 /**
- * Ported verbatim from `backend/src/validation/stellarAsset.ts` (issue
- * #103) so client-side path-payment validation matches the backend exactly.
- * The backend now re-exports from here — see that file's comment.
+ * Shared Stellar asset validation schemas. This module is the single source of
+ * truth for issued-asset and path-payment validation; the backend re-exports
+ * from here so client and server agree on valid inputs (issue #445).
  */
 export const MAX_PATH_PAYMENT_HOPS = 5;
 
