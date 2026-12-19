@@ -17,7 +17,16 @@ export const DEFAULT_SLIPPAGE_BPS = 50;
 export const MAX_SLIPPAGE_BPS = 500;
 export const SLIPPAGE_PRESETS_BPS = [10, 50, 100] as const;
 
+/** How long a fetched quote stays usable before it must be re-quoted. */
+export const QUOTE_TTL_MS = 30_000;
+
 const BPS = 10_000n;
+
+/** A quote paired with the timestamp it was fetched at. */
+export interface Quote {
+  path: PaymentPath;
+  fetchedAt: number;
+}
 
 /** Short label for an asset id ("USDC:G..." -> "USDC"). */
 export function assetCodeOf(id: string): string {
@@ -32,6 +41,36 @@ export function routeCodes(path: PaymentPath): string[] {
 /** The best quote for the swap's mode, ignoring records for other asset pairs. */
 export function bestSwapPath(paths: PaymentPath[], mode: SwapMode, from: string, to: string): PaymentPath | null {
   return bestPath(paths, mode === "send" ? "strict-send" : "strict-receive", from, to);
+}
+
+/** Wrap a freshly fetched path with the current timestamp. */
+export function createQuote(path: PaymentPath, now: number = Date.now()): Quote {
+  return { path, fetchedAt: now };
+}
+
+/** True once the quote is older than the TTL and must be refreshed before signing. */
+export function isQuoteExpired(quote: Quote, now: number = Date.now(), ttlMs: number = QUOTE_TTL_MS): boolean {
+  return now - quote.fetchedAt >= ttlMs;
+}
+
+/**
+ * Return the quote if still fresh, otherwise fetch a new one via `fetchPaths`
+ * and pick the best path for the pair. Throws when no route is available.
+ */
+export async function requoteIfExpired(
+  quote: Quote | null,
+  fetchPaths: () => Promise<PaymentPath[]>,
+  mode: SwapMode,
+  from: string,
+  to: string,
+  now: number = Date.now(),
+  ttlMs: number = QUOTE_TTL_MS,
+): Promise<Quote> {
+  if (quote && !isQuoteExpired(quote, now, ttlMs)) return quote;
+  const paths = await fetchPaths();
+  const path = bestSwapPath(paths, mode, from, to);
+  if (!path) throw new Error("No path found for this asset pair");
+  return createQuote(path, now);
 }
 
 /** Strict-send floor, rounded down to a stroop (never below one), as the backend computes it. */
