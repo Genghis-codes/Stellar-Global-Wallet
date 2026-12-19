@@ -1,9 +1,8 @@
-# Stellar Global Wallet SDK
+# @stellar-global-wallet/sdk
 
-Typed, framework-agnostic client for the Stellar Global Wallet API. Works in Node,
-browsers and React Native (no Node-only modules in the runtime path).
+## Bundle size budget
 
-## Install
+The SDK is checked against a bundle size budget in CI using [`size-limit`](https://github.com/ai/size-limit). The budget is defined in `packages/sdk/.size-limit.json` and enforced by the `packages` workflow (`.github/workflows/packages.yml`).
 
 ```bash
 npm install @globe-wallet/sdk
@@ -90,6 +89,33 @@ try {
 Requests aborted while waiting for a refresh reject with the abort reason and do
 not consume the refreshed token.
 
+### Timeouts and cancellation
+
+Every request accepts a per-request `timeoutMs` and an `AbortSignal`. When the
+timeout elapses the request is aborted and rejects with a typed
+`RequestTimeoutError`; when the caller's signal aborts, the request rejects with
+the signal's abort reason.
+
+```ts
+import { RequestTimeoutError } from '@globe-wallet/sdk';
+
+const controller = new AbortController();
+
+// Cancel from UI (e.g. user navigates away)
+controller.signal.addEventListener('abort', () => {});
+
+try {
+  await client.request('/api/v1/account/G.../balances', {
+    timeoutMs: 5_000,
+    signal: controller.signal,
+  });
+} catch (err) {
+  if (err instanceof RequestTimeoutError) {
+    // request exceeded timeoutMs
+  }
+}
+```
+
 ### Rate limiting and transient failures
 
 `429` and `503` responses are retried with exponential backoff plus jitter,
@@ -110,70 +136,35 @@ await client.request('/api/v1/wallet/submit', {
 All failures reject with typed errors from the SDK error-code catalogue, so
 callers can branch on `code` instead of parsing messages.
 
+## SEP-41 token helpers
+
+`token/index.ts` exposes read helpers for SEP-41 tokens that simulate the
+contract via Soroban RPC: `getTokenBalance`, `getTokenDecimals` and
+`getTokenName`. Results are cached per contract id so repeated reads do not
+re-simulate, and balances are normalised with the token's decimals.
+
+```ts
+import { getTokenBalance, getTokenDecimals, getTokenName } from '@globe-wallet/sdk';
+
+const decimals = await getTokenDecimals(rpc, contractId);
+const name = await getTokenName(rpc, contractId);
+const balance = await getTokenBalance(rpc, contractId, accountId);
+// balance is a decimal string, e.g. "12.5000000" for 7 decimals
+```
+
+## Lookalike detection
+
+`security/lookalike.ts` flags addresses, asset codes and domains that are
+visually confusable with a trusted value. Detection now normalises Unicode
+confusables (Cyrillic, Greek and other homoglyphs) before comparing, so inputs
+such as `USDС` (with a Cyrillic `С`) are reported as lookalikes of `USDC`.
+
 ## Signed manifests
 
-Contract ids and network URLs from the API are only trusted after the
-manifest's ed25519 signature checks out against a release key pinned in the
-app. A tampered or unsigned manifest throws `ManifestVerificationError`.
+The SDK is marked side-effect-free (`"sideEffects": false` in `packages/sdk/package.json`) so bundlers can drop unused exports. Import only the symbols you need:
 
 ```ts
-import { verifySignedManifest } from '@globe-wallet/sdk';
-
-const PINNED_KEYS = ['GRELEASE...']; // add the next key here before rotating
-const manifest = verifySignedManifest(await res.json(), PINNED_KEYS);
+import { createWallet } from '@stellar-global-wallet/sdk';
 ```
 
-Release tooling signs with the offline key via
-`signManifest(manifest, process.env.MANIFEST_SIGNING_SECRET)`. To rotate,
-ship the new public key next to the old one, switch signing to the new key,
-then remove the old key in a later release.
-
-## Key management
-
-The SDK exposes a pluggable `Keystore` interface so web, React Native, and
-hardware-wallet integrations can sign transactions and Soroban authorization
-entries without exporting private key material:
-
-- **`WebCryptoKeystore`** (Web) — generates or imports Ed25519 keys with
-  `extractable: false` and persists `CryptoKey` handles in IndexedDB. Raw
-  private key bytes never leave WebCrypto.
-- **`ExpoSecureStoreKeystore`** (React Native) — stores secret seeds in OS
-  Keychain / Keystore via `expo-secure-store` (with optional
-  `requireAuthentication`) while keeping only public descriptors in the index.
-- **`HardwareWalletKeystore`** — delegates signing to a `HardwareWalletDevice`
-  and verifies returned signatures and envelope hashes locally before returning.
-- **`withBiometricGate`** — wraps any `Keystore` with fail-closed biometric
-  gating hooks (`isAvailable`, `authenticate`, `onAuthorized`, `onDenied`) and
-  an optional `unlockWindowMs` cleared via `lock()`.
-- **`toStellarSigner`** — adapts any `Keystore` into a `Signer` compatible
-  with `createGlobeWalletClient`.
-
-```ts
-import {
-  WebCryptoKeystore,
-  withBiometricGate,
-  toStellarSigner,
-  createGlobeWalletClient,
-  Networks,
-} from '@globe-wallet/sdk';
-
-const baseStore = new WebCryptoKeystore();
-await baseStore.generateKey({ label: 'Primary' });
-
-const keystore = withBiometricGate(baseStore, {
-  authenticate: async ({ operation }) => ({
-    verified: await promptUserBiometric(operation),
-  }),
-});
-
-const signer = await toStellarSigner(keystore, {
-  networkPassphrase: Networks.TESTNET,
-});
-
-const client = createGlobeWalletClient('testnet', {
-  rpcUrl: 'https://soroban-testnet.stellar.org',
-  publicKey: signer.address,
-  signTransaction: signer,
-  signAuthEntry: signer,
-});
-```
+Avoid barrel imports that pull in the entire SDK when a narrower entry point is available.
