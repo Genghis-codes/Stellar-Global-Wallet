@@ -17,14 +17,23 @@ export function isValidAmount(value: string): boolean {
 }
 
 export function toStroops(amount: string): bigint {
-  const [whole = "0", fraction = ""] = amount.trim().split(".");
+  const trimmed = amount.trim();
+  const negative = trimmed.startsWith("-");
+  const unsigned = negative ? trimmed.slice(1) : trimmed;
+  const [whole = "0", fraction = ""] = unsigned.split(".");
   if (!/^\d*$/.test(whole) || !/^\d*$/.test(fraction) || fraction.length > MAX_DECIMALS) {
     throw new Error(`Invalid amount: ${amount}`);
   }
-  return BigInt(whole || "0") * STROOPS_PER_UNIT + BigInt(fraction.padEnd(MAX_DECIMALS, "0") || "0");
+  const stroops =
+    BigInt(whole || "0") * STROOPS_PER_UNIT +
+    BigInt(fraction.padEnd(MAX_DECIMALS, "0") || "0");
+  return negative ? -stroops : stroops;
 }
 
 export function fromStroops(stroops: bigint | string | number): string {
+  if (typeof stroops === "number" && !Number.isSafeInteger(stroops)) {
+    throw new Error(`Invalid stroops: ${stroops}`);
+  }
   const value = BigInt(stroops);
   const negative = value < 0n;
   const abs = negative ? -value : value;
