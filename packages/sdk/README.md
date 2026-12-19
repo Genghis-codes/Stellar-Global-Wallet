@@ -110,6 +110,13 @@ await client.request('/api/v1/wallet/submit', {
 All failures reject with typed errors from the SDK error-code catalogue, so
 callers can branch on `code` instead of parsing messages.
 
+## Lookalike detection
+
+`security/lookalike.ts` flags addresses, asset codes and domains that are
+visually confusable with a trusted value. Detection now normalises Unicode
+confusables (Cyrillic, Greek and other homoglyphs) before comparing, so inputs
+such as `USDС` (with a Cyrillic `С`) are reported as lookalikes of `USDC`.
+
 ## Signed manifests
 
 Contract ids and network URLs from the API are only trusted after the
