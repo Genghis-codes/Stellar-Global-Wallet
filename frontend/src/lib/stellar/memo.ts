@@ -48,3 +48,20 @@ export function memoTypeFromSep7(memoType: string | undefined): MemoType {
 export function memoTypeToSep7(type: Exclude<MemoType, "none">): "MEMO_TEXT" | "MEMO_ID" | "MEMO_HASH" {
   return type === "id" ? "MEMO_ID" : type === "hash" ? "MEMO_HASH" : "MEMO_TEXT";
 }
+
+/**
+ * SEP-29: an account whose `config.memo_required` data entry is present
+ * requires every incoming payment to carry a memo. Returns an error message
+ * when the recipient requires a memo and none was supplied, otherwise null.
+ */
+export function validateMemoRequired(
+  memoRequired: boolean,
+  type: MemoType,
+  value: string,
+): string | null {
+  if (!memoRequired) return null;
+  if (type === "none" || value === "") {
+    return "This recipient requires a memo (SEP-29). Add a memo before sending.";
+  }
+  return null;
+}
