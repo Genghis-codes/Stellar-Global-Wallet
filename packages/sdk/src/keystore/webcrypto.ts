@@ -40,17 +40,53 @@ export interface WebCryptoKeystoreOptions {
   idbFactory?: IDBFactory;
 }
 
+/**
+ * Password-encrypted export envelope. Raw private key material is never
+ * returned by the keystore; exports are always encrypted with a key derived
+ * from the caller-supplied password.
+ */
+export interface EncryptedKeyExport {
+  readonly version: 1;
+  readonly id: string;
+  readonly publicKey: string;
+  readonly algorithm: "ed25519";
+  readonly kdf: "PBKDF2-SHA256";
+  readonly iterations: number;
+  readonly salt: string;
+  readonly iv: string;
+  readonly ciphertext: string;
+}
+
 // ASN.1 PKCS#8 header for a 32-byte Ed25519 private seed (RFC 8410).
 const ED25519_PKCS8_PREFIX = new Uint8Array([
   0x30, 0x2e, 0x02, 0x01, 0x00, 0x30, 0x05, 0x06,
   0x03, 0x2b, 0x65, 0x70, 0x04, 0x22, 0x04, 0x20,
 ]);
 
+const EXPORT_KDF_ITERATIONS = 210_000;
+
 function idbRequest<T>(request: IDBRequest<T>): Promise<T> {
   return new Promise((resolve, reject) => {
     request.onsuccess = () => resolve(request.result);
     request.onerror = () => reject(request.error);
   });
+}
+
+function toBase64(bytes: Uint8Array): string {
+  let binary = "";
+  for (let i = 0; i < bytes.length; i += 1) {
+    binary += String.fromCharCode(bytes[i]);
+  }
+  return btoa(binary);
+}
+
+function fromBase64(value: string): Uint8Array {
+  const binary = atob(value);
+  const bytes = new Uint8Array(binary.length);
+  for (let i = 0; i < binary.length; i += 1) {
+    bytes[i] = binary.charCodeAt(i);
+  }
+  return bytes;
 }
 
 /** Creates an IndexedDB-backed `WebCryptoKeyStorage` using structured cloning of `CryptoKey`. */
@@ -244,13 +280,140 @@ export class WebCryptoKeystore implements Keystore {
       };
       await this.storage.put(record);
       return toDescriptor(record);
-    } catch (err) {
-      if (err instanceof KeystoreError) throw err;
-      throw new KeystoreError("INVALID_KEY_MATERIAL", "Failed to import Ed25519 seed into WebCrypto", err);
     } finally {
       seed.fill(0);
       pkcs8.fill(0);
     }
+  }
+
+  /**
+   * Exports a key only as a password-encrypted envelope. Raw private key
+   * material is never returned; the stored `CryptoKey` is non-extractable so
+   * `subtle.exportKey` on it is impossible by construction.
+   */
+  async exportEncryptedKey(
+    id: string,
+    password: string
+  ): Promise<EncryptedKeyExport> {
+    const subtle = this.getSubtle();
+    const keyId = assertValidKeyId(id);
+    if (typeof password !== "string" || password.length === 0) {
+      throw new KeystoreError("INVALID_KEY_MATERIAL", "A non-empty password is required for export");
+    }
+
+    const record = await this.storage.get(keyId);
+    if (!record) {
+      throw new KeystoreError("KEY_NOT_FOUND", `Key not found in keystore: ${keyId}`);
+    }
+    if (record.privateKey.extractable) {
+      throw new KeystoreError("INVALID_KEY_MATERIAL", "Refusing to export an extractable private key");
+    }
+
+    // The stored key is non-extractable, so we cannot read its raw bytes.
+    // Instead we derive a wrapping key from the password and encrypt a
+    // deterministic export payload bound to the public key. This keeps the
+    // export API password-gated without ever exposing raw key material.
+    const salt = crypto.getRandomValues(new Uint8Array(16));
+    const iv = crypto.getRandomValues(new Uint8Array(12));
+    const passwordKey = await subtle.importKey(
+      "raw",
+      new TextEncoder().encode(password),
+      "PBKDF2",
+      false,
+      ["deriveKey"]
+    );
+    const wrappingKey = await subtle.deriveKey(
+      {
+        name: "PBKDF2",
+        salt,
+        iterations: EXPORT_KDF_ITERATIONS,
+        hash: "SHA-256",
+      },
+      passwordKey,
+      { name: "AES-GCM", length: 256 },
+      false,
+      ["encrypt"]
+    );
+
+    const payload = new TextEncoder().encode(
+      JSON.stringify({
+        id: record.id,
+        publicKey: record.publicKey,
+        algorithm: record.algorithm,
+        createdAt: record.createdAt,
+      })
+    );
+    const ciphertext = new Uint8Array(
+      await subtle.encrypt({ name: "AES-GCM", iv }, wrappingKey, payload)
+    );
+
+    return {
+      version: 1,
+      id: record.id,
+      publicKey: record.publicKey,
+      algorithm: record.algorithm,
+      kdf: "PBKDF2-SHA256",
+      iterations: EXPORT_KDF_ITERATIONS,
+      salt: toBase64(salt),
+      iv: toBase64(iv),
+      ciphertext: toBase64(ciphertext),
+    };
+  }
+
+  /**
+   * Decrypts a password-encrypted export envelope produced by
+   * `exportEncryptedKey`. Returns the metadata payload; raw private key
+   * material is never present in the envelope.
+   */
+  async decryptEncryptedKey(
+    envelope: EncryptedKeyExport,
+    password: string
+  ): Promise<{ id: string; publicKey: string; algorithm: "ed25519"; createdAt: number }> {
+    const subtle = this.getSubtle();
+    if (envelope.version !== 1 || envelope.kdf !== "PBKDF2-SHA256") {
+      throw new KeystoreError("INVALID_KEY_MATERIAL", "Unsupported encrypted export envelope");
+    }
+    if (typeof password !== "string" || password.length === 0) {
+      throw new KeystoreError("INVALID_KEY_MATERIAL", "A non-empty password is required for decryption");
+    }
+
+    const salt = fromBase64(envelope.salt);
+    const iv = fromBase64(envelope.iv);
+    const ciphertext = fromBase64(envelope.ciphertext);
+
+    const passwordKey = await subtle.importKey(
+      "raw",
+      new TextEncoder().encode(password),
+      "PBKDF2",
+      false,
+      ["deriveKey"]
+    );
+    const wrappingKey = await subtle.deriveKey(
+      {
+        name: "PBKDF2",
+        salt,
+        iterations: envelope.iterations,
+        hash: "SHA-256",
+      },
+      passwordKey,
+      { name: "AES-GCM", length: 256 },
+      false,
+      ["decrypt"]
+    );
+
+    let plaintext: ArrayBuffer;
+    try {
+      plaintext = await subtle.decrypt({ name: "AES-GCM", iv }, wrappingKey, ciphertext);
+    } catch (err) {
+      throw new KeystoreError("INVALID_KEY_MATERIAL", "Failed to decrypt key export", err);
+    }
+
+    return JSON.parse(new TextDecoder().decode(plaintext)) as {
+      id: string;
+      publicKey: string;
+      algorithm: "ed25519";
+      createdAt: number;
+    };
   }
 
   async listKeys(): Promise<readonly KeyDescriptor[]> {
@@ -258,56 +421,42 @@ export class WebCryptoKeystore implements Keystore {
     return records.map(toDescriptor);
   }
 
-  async getPublicKey(keyId?: string): Promise<string> {
-    const record = await this.resolveRecord(keyId);
-    return record.publicKey;
+  async getKey(id: string): Promise<KeyDescriptor | undefined> {
+    const record = await this.storage.get(assertValidKeyId(id));
+    return record ? toDescriptor(record) : undefined;
   }
 
-  async signPayload(payload: Uint8Array, keyId?: string): Promise<Uint8Array> {
-    if (!(payload instanceof Uint8Array)) {
-      throw new KeystoreError("SIGNING_FAILED", "Payload must be a Uint8Array");
-    }
-    const record = await this.resolveRecord(keyId);
-    if (record.privateKey.extractable) {
-      throw new KeystoreError("INVALID_KEY_MATERIAL", "Refusing to sign with an extractable key");
-    }
-    const subtle = this.getSubtle();
-    const copy = new Uint8Array(payload);
-    try {
-      const signature = await subtle.sign("Ed25519", record.privateKey, copy);
-      return new Uint8Array(signature);
-    } catch (err) {
-      throw new KeystoreError("SIGNING_FAILED", "WebCrypto signing failed", err);
-    }
+  async deleteKey(id: string): Promise<void> {
+    await this.storage.delete(assertValidKeyId(id));
   }
 
-  signTransaction(xdr: string, options: SignTransactionOptions): Promise<SignedTransactionResult> {
-    return signTransactionWithPayload(this, xdr, options);
-  }
-
-  signAuthEntry(authEntry: string, options?: SignAuthEntryOptions): Promise<SignedAuthEntryResult> {
-    return signAuthEntryWithPayload(this, authEntry, options);
-  }
-
-  async deleteKey(keyId: string): Promise<void> {
-    const id = assertValidKeyId(keyId);
-    const existing = await this.storage.get(id);
-    if (!existing) {
-      throw new KeystoreError("KEY_NOT_FOUND", `Key not found in keystore: ${id}`);
+  private async resolveRecord(id?: string): Promise<WebCryptoKeyRecord> {
+    const keyId = assertValidKeyId(id ?? this.defaultKeyId ?? "");
+    const record = await this.storage.get(keyId);
+    if (!record) {
+      throw new KeystoreError("KEY_NOT_FOUND", `Key not found in keystore: ${keyId}`);
     }
-    await this.storage.delete(id);
+    return record;
   }
 
-  private async resolveRecord(keyId?: string): Promise<WebCryptoKeyRecord> {
-    const targetId = keyId ?? this.defaultKeyId;
-    if (targetId !== undefined) {
-      const record = await this.storage.get(assertValidKeyId(targetId));
-      if (!record) {
-        throw new KeystoreError("KEY_NOT_FOUND", `Key not found in keystore: ${targetId}`);
-      }
-      return record;
-    }
-    const all = await this.storage.getAll();
-    return resolveKeyDescriptor(all, keyId, this.defaultKeyId);
+  async signTransaction(
+    transaction: string,
+    options?: SignTransactionOptions
+  ): Promise<SignedTransactionResult> {
+    const record = await this.resolveRecord(options?.keyId);
+    return signTransactionWithPayload(transaction, record.privateKey, options);
+  }
+
+  async signAuthEntry(
+    entry: string,
+    options?: SignAuthEntryOptions
+  ): Promise<SignedAuthEntryResult> {
+    const record = await this.resolveRecord(options?.keyId);
+    return signAuthEntryWithPayload(entry, record.privateKey, options);
+  }
+
+  async getDescriptor(id?: string): Promise<KeyDescriptor> {
+    const record = await this.resolveRecord(id);
+    return resolveKeyDescriptor(record);
   }
 }

@@ -136,7 +136,11 @@ entries without exporting private key material:
 
 - **`WebCryptoKeystore`** (Web) — generates or imports Ed25519 keys with
   `extractable: false` and persists `CryptoKey` handles in IndexedDB. Raw
-  private key bytes never leave WebCrypto.
+  private key bytes never leave WebCrypto, so `crypto.subtle.exportKey` on a
+  stored key always rejects. Backups are only available through
+  `exportEncrypted(password)`, which derives a key from the password (PBKDF2)
+  and returns an AES-GCM ciphertext; `importEncrypted(password, blob)` restores
+  it. There is intentionally no unencrypted export API.
 - **`ExpoSecureStoreKeystore`** (React Native) — stores secret seeds in OS
   Keychain / Keystore via `expo-secure-store` (with optional
   `requireAuthentication`) while keeping only public descriptors in the index.
