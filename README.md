@@ -124,3 +124,6 @@ This project is in **active development on Stellar testnet**. It has not been au
 
 <!-- handsoff-issue-432 -->
 - #432: Route tests for `routes/price.ts`
+
+<!-- handsoff-issue-434 -->
+- #434: Route tests for `routes/transactions.ts`
