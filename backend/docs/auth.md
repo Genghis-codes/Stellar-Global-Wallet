@@ -17,6 +17,11 @@ JWTs are bearer credentials. The verifier must reject any token that was not sig
 
 All verification failures return a generic authentication error to the caller. The specific reason (bad algorithm, unknown `kid`, expired, invalid signature) is logged server-side but not exposed in the response, to avoid leaking key or configuration details.
 
+## Removed authentication mechanisms
+
+- **`x-api-key` header authentication**: the legacy API key middleware (`backend/src/middleware/apiKeyAuth.ts`) has been removed. Clients must authenticate with a JWT bearer token instead.
+- **Deprecated middleware**: `backend/src/middleware/deprecated.ts` has been removed after its sunset date. No deprecated middleware remains in the request pipeline.
+
 ## Tests
 
 The JWT utility test suite covers negative cases for each rule above:
