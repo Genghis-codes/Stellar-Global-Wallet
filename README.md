@@ -121,3 +121,6 @@ This project is in **active development on Stellar testnet**. It has not been au
 
 <!-- handsoff-issue-426 -->
 - #426: Route tests for `routes/assets.ts`
+
+<!-- handsoff-issue-437 -->
+- #437: Contract routes: split `routes/contract.ts` by concern
