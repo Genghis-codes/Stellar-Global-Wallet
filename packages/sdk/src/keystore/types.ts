@@ -60,6 +60,30 @@ export class KeystoreError extends Error {
 }
 
 /**
+ * Maps platform-specific biometric / secure-store errors to typed keystore errors.
+ *
+ * Cancellation (user dismisses the prompt) maps to `BIOMETRIC_CANCELLED`; explicit
+ * rejection maps to `USER_REJECTED`; everything else maps to `BIOMETRIC_FAILED`.
+ */
+export function mapBiometricError(err: unknown, fallbackMessage = "Biometric authentication failed"): KeystoreError {
+  if (err instanceof KeystoreError) return err;
+  const code = typeof (err as { code?: unknown })?.code === "string" ? (err as { code: string }).code : undefined;
+  const message = err instanceof Error ? err.message : typeof err === "string" ? err : undefined;
+  const haystack = `${code ?? ""} ${message ?? ""}`.toLowerCase();
+
+  if (haystack.includes("cancel") || haystack.includes("user_cancel") || haystack.includes("user_cancelled")) {
+    return new KeystoreError("BIOMETRIC_CANCELLED", "Biometric authentication was cancelled", err);
+  }
+  if (haystack.includes("reject") || haystack.includes("denied") || haystack.includes("not authorized")) {
+    return new KeystoreError("USER_REJECTED", "User rejected biometric authentication", err);
+  }
+  if (haystack.includes("not available") || haystack.includes("not enrolled") || haystack.includes("unsupported")) {
+    return new KeystoreError("BIOMETRIC_REQUIRED", "Biometric authentication is not available on this device", err);
+  }
+  return new KeystoreError("BIOMETRIC_FAILED", message ?? fallbackMessage, err);
+}
+
+/**
  * Pluggable non-exportable signing abstraction.
  *
  * Implementations hold or delegate to key material in WebCrypto/IndexedDB,

@@ -50,6 +50,45 @@ const DEFAULT_GATED_OPERATIONS: readonly BiometricOperation[] = [
 ];
 
 /**
+ * Maps platform biometric errors (native modules, WebAuthn, etc.) to typed
+ * `KeystoreError` codes so callers can distinguish cancellation from failure.
+ */
+export function mapBiometricError(err: unknown): KeystoreError {
+  if (err instanceof KeystoreError) {
+    return err;
+  }
+
+  const raw = err as { code?: unknown; name?: unknown; message?: unknown } | null | undefined;
+  const code = typeof raw?.code === "string" ? raw.code : undefined;
+  const name = typeof raw?.name === "string" ? raw.name : undefined;
+  const message = typeof raw?.message === "string" ? raw.message : undefined;
+  const haystack = `${code ?? ""} ${name ?? ""} ${message ?? ""}`.toLowerCase();
+
+  if (
+    haystack.includes("cancel") ||
+    haystack.includes("user_cancel") ||
+    haystack.includes("user cancel") ||
+    haystack.includes("abort")
+  ) {
+    return new KeystoreError("BIOMETRIC_CANCELLED", "Biometric verification cancelled", err);
+  }
+
+  if (
+    haystack.includes("not available") ||
+    haystack.includes("unavailable") ||
+    haystack.includes("not enrolled") ||
+    haystack.includes("notenrolled") ||
+    haystack.includes("no biometric") ||
+    haystack.includes("notsupported") ||
+    haystack.includes("not supported")
+  ) {
+    return new KeystoreError("BIOMETRIC_REQUIRED", "Biometric authentication is unavailable", err);
+  }
+
+  return new KeystoreError("BIOMETRIC_FAILED", "Biometric verification failed", err);
+}
+
+/**
  * Wraps any `Keystore` with fail-closed biometric gating hooks.
  *
  * Biometric verification runs before `signTransaction`, `signAuthEntry`,
@@ -164,10 +203,7 @@ export class BiometricGatedKeystore implements Keystore {
         throw new KeystoreError(code, `Biometric verification denied (${reason ?? "failed"})`);
       }
     } catch (err) {
-      const keystoreErr =
-        err instanceof KeystoreError
-          ? err
-          : new KeystoreError("BIOMETRIC_FAILED", "Biometric verification failed", err);
+      const keystoreErr = mapBiometricError(err);
       await this.gate.onDenied?.(context, keystoreErr);
       throw keystoreErr;
     }
