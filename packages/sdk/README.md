@@ -90,6 +90,33 @@ try {
 Requests aborted while waiting for a refresh reject with the abort reason and do
 not consume the refreshed token.
 
+### Timeouts and cancellation
+
+Every request accepts a per-request `timeoutMs` and an `AbortSignal`. When the
+timeout elapses the request is aborted and rejects with a typed
+`RequestTimeoutError`; when the caller's signal aborts, the request rejects with
+the signal's abort reason.
+
+```ts
+import { RequestTimeoutError } from '@globe-wallet/sdk';
+
+const controller = new AbortController();
+
+// Cancel from UI (e.g. user navigates away)
+controller.signal.addEventListener('abort', () => {});
+
+try {
+  await client.request('/api/v1/account/G.../balances', {
+    timeoutMs: 5_000,
+    signal: controller.signal,
+  });
+} catch (err) {
+  if (err instanceof RequestTimeoutError) {
+    // request exceeded timeoutMs
+  }
+}
+```
+
 ### Rate limiting and transient failures
 
 `429` and `503` responses are retried with exponential backoff plus jitter,
