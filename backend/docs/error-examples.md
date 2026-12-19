@@ -42,6 +42,7 @@ The following error cases have explicit examples in the spec:
 | ------ | -------------------- | ----------------------------------------- |
 | 400    | Bad Request          | Request validation failures               |
 | 404    | Not Found            | Unknown account / recovery identifiers    |
+| 413    | Payload Too Large    | Request body exceeds the configured limit |
 | 429    | Too Many Requests    | Rate-limited endpoints                    |
 | 500    | Internal Server Error| Unexpected server failures                |
 
@@ -53,6 +54,29 @@ Each error response follows the shared `Error` schema:
   "message": "Too many requests, please retry later."
 }
 ```
+
+### Parser errors
+
+Body-parser failures are mapped by `backend/src/middleware/errorHandler.ts`
+to the same envelope with stable codes:
+
+- **413 Payload Too Large** — the request body exceeds the configured limit:
+
+  ```json
+  {
+    "error": "payload_too_large",
+    "message": "Request body is too large."
+  }
+  ```
+
+- **400 Bad Request** — the request body is not valid JSON:
+
+  ```json
+  {
+    "error": "invalid_json",
+    "message": "Request body contains invalid JSON."
+  }
+  ```
 
 ## Using error examples in tests
 
