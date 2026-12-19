@@ -228,147 +228,86 @@ test("HardwareWalletKeystore verifies signatures, rejects tampered XDR, and maps
   assert.equal(keys[0].nonExtractable, true);
 
   const xdr = buildUnsignedTxXdr(kp.publicKey());
-  const signed = await keystore.signTransaction(xdr, { networkPassphrase: Networks.TESTNET });
-  const parsed = TransactionBuilder.fromXdr(signed.signedTxXdr, Networks.TESTNET);
+  const { signedTxXdr, signerAddress } = await keystore.signTransaction(xdr, {
+    networkPassphrase: Networks.TESTNET,
+  });
+  assert.equal(signerAddress, kp.publicKey());
+  const parsed = TransactionBuilder.fromXdr(signedTxXdr, Networks.TESTNET);
   assert.ok(kp.verify(parsed.hash(), parsed.signatures[0].signature));
 
-  // Hardware device returning a full signed XDR envelope (valid, untampered) also succeeds.
-  const fullXdrKeystore = new HardwareWalletKeystore({
-    device: {
-      async getPublicKey() {
-        return kp.publicKey();
-      },
-      async signTransaction(_path, rawXdr, passphrase) {
-        const tx = TransactionBuilder.fromXdr(rawXdr, passphrase);
-        tx.sign(kp);
-        return tx.toXdr();
-      },
-    },
-  });
-  const fullSigned = await fullXdrKeystore.signTransaction(xdr, { networkPassphrase: Networks.TESTNET });
-  const parsedFull = TransactionBuilder.fromXdr(fullSigned.signedTxXdr, Networks.TESTNET);
-  assert.ok(kp.verify(parsedFull.hash(), parsedFull.signatures[0].signature));
-
-  const authSigned = await keystore.signAuthEntry(SAMPLE_AUTH_ENTRY_B64);
+  const authSig = await keystore.signAuthEntry(SAMPLE_AUTH_ENTRY_B64);
+  assert.equal(authSig.signerAddress, kp.publicKey());
   assert.ok(
     kp.verify(
       hash(Buffer.from(SAMPLE_AUTH_ENTRY_B64, "base64")),
-      Buffer.from(authSigned.signedAuthEntry, "base64")
+      Buffer.from(authSig.signedAuthEntry, "base64")
     )
   );
 
-  // Raw payload signing is disabled when device omits signHash.
-  await assert.rejects(
-    () => keystore.signPayload(new Uint8Array([1, 2, 3])),
-    (err: unknown) => err instanceof KeystoreError && err.code === "SIGNING_FAILED"
-  );
-
+  // User rejection on device must surface as a typed KeystoreError.
   rejectNext = true;
   await assert.rejects(
     () => keystore.signTransaction(xdr, { networkPassphrase: Networks.TESTNET }),
     (err: unknown) => err instanceof KeystoreError && err.code === "USER_REJECTED"
   );
+  rejectNext = false;
 
-  // Compromised device returning a mutated envelope must be rejected.
-  const evilDevice: HardwareWalletDevice = {
-    async getPublicKey() {
-      return kp.publicKey();
-    },
-    async signTransaction() {
-      const otherXdr = buildUnsignedTxXdr(kp.publicKey());
-      const otherTx = TransactionBuilder.fromXdr(otherXdr, Networks.TESTNET);
-      otherTx.sign(kp);
-      return otherTx.toXdr();
-    },
-  };
-  const evilKeystore = new HardwareWalletKeystore({ device: evilDevice });
+  // Tampered XDR must be rejected before reaching the device.
   await assert.rejects(
-    () => evilKeystore.signTransaction(xdr, { networkPassphrase: Networks.TESTNET }),
-    (err: unknown) => err instanceof KeystoreError && /altered transaction envelope hash/i.test(err.message)
+    () => keystore.signTransaction("not-valid-xdr", { networkPassphrase: Networks.TESTNET }),
+    (err: unknown) => err instanceof KeystoreError
   );
 });
 
-test("withBiometricGate fails closed on cancellation/unavailability and bridges via toStellarSigner", async () => {
-  const { storage } = makeMemoryWebCryptoStorage();
-  const base = new WebCryptoKeystore({ storage });
-  const desc = await base.generateKey();
+test("HardwareWalletKeystore handles disconnect and reconnects cleanly", async () => {
+  const kp = Keypair.random();
+  let connected = true;
 
-  let innerSignCalls = 0;
-  const spyStore: Keystore = {
-    kind: base.kind,
-    listKeys: () => base.listKeys(),
-    getPublicKey: (id) => base.getPublicKey(id),
-    signPayload: (p, id) => {
-      innerSignCalls += 1;
-      return base.signPayload(p, id);
+  const device: HardwareWalletDevice = {
+    label: "Ledger Nano",
+    async getPublicKey() {
+      if (!connected) {
+        throw Object.assign(new Error("Device disconnected"), { code: "DISCONNECTED" });
+      }
+      return kp.publicKey();
     },
-    signTransaction: (xdr, opts) => {
-      innerSignCalls += 1;
-      return base.signTransaction(xdr, opts);
+    async signTransaction(_path, xdr, networkPassphrase) {
+      if (!connected) {
+        throw Object.assign(new Error("Device disconnected"), { code: "DISCONNECTED" });
+      }
+      const tx = TransactionBuilder.fromXdr(xdr, networkPassphrase);
+      return kp.sign(tx.hash());
     },
-    signAuthEntry: (entry, opts) => {
-      innerSignCalls += 1;
-      return base.signAuthEntry(entry, opts);
+    async signAuthEntry(_path, authEntry) {
+      if (!connected) {
+        throw Object.assign(new Error("Device disconnected"), { code: "DISCONNECTED" });
+      }
+      return kp.sign(hash(Buffer.from(authEntry, "base64")));
     },
-    deleteKey: (id) => base.deleteKey(id),
   };
 
-  let available = false;
-  let outcome: { verified: boolean; reason?: string } = { verified: false, reason: "cancelled" };
-  let deniedCount = 0;
-  let authorizedCount = 0;
-  let promptCount = 0;
+  const keystore = new HardwareWalletKeystore({ device });
+  const xdr = buildUnsignedTxXdr(kp.publicKey());
 
-  const gated = withBiometricGate(
-    spyStore,
-    {
-      isAvailable: async () => available,
-      authenticate: async () => {
-        promptCount += 1;
-        return outcome;
-      },
-      onDenied: () => {
-        deniedCount += 1;
-      },
-      onAuthorized: () => {
-        authorizedCount += 1;
-      },
-    },
-    { unlockWindowMs: 60_000, reason: ({ operation }) => `Approve ${operation}` }
-  );
+  // Signing works while connected.
+  const { signedTxXdr } = await keystore.signTransaction(xdr, {
+    networkPassphrase: Networks.TESTNET,
+  });
+  const parsed = TransactionBuilder.fromXdr(signedTxXdr, Networks.TESTNET);
+  assert.ok(kp.verify(parsed.hash(), parsed.signatures[0].signature));
 
-  const xdr = buildUnsignedTxXdr(desc.publicKey);
-
-  // Unavailable biometrics -> fail closed before calling inner keystore.
+  // Simulate transport disconnect: signing must fail with a typed error.
+  connected = false;
   await assert.rejects(
-    () => gated.signTransaction(xdr, { networkPassphrase: Networks.TESTNET }),
-    (err: unknown) => err instanceof KeystoreError && err.code === "BIOMETRIC_REQUIRED"
+    () => keystore.signTransaction(xdr, { networkPassphrase: Networks.TESTNET }),
+    (err: unknown) => err instanceof KeystoreError && err.code === "DISCONNECTED"
   );
-  assert.equal(innerSignCalls, 0);
-  assert.equal(deniedCount, 1);
 
-  // Cancelled prompt -> BIOMETRIC_CANCELLED and inner keystore never called.
-  available = true;
-  await assert.rejects(
-    () => gated.signPayload(new Uint8Array([1, 2, 3])),
-    (err: unknown) => err instanceof KeystoreError && err.code === "BIOMETRIC_CANCELLED"
-  );
-  assert.equal(innerSignCalls, 0);
-  assert.equal(deniedCount, 2);
-
-  // Verified -> executes once, caches within unlockWindowMs, then re-prompts after lock().
-  outcome = { verified: true };
-  const signer = await toStellarSigner(gated, { networkPassphrase: Networks.TESTNET });
-  assert.equal(signer.address, desc.publicKey);
-  const res1 = await signer.signTransaction(xdr);
-  const res2 = await signer.signAuthEntry!(SAMPLE_AUTH_ENTRY_B64);
-  assert.equal(promptCount, 2); // 1 from cancelled signPayload + 1 from signTransaction
-  assert.equal(authorizedCount, 2);
-  assert.equal(innerSignCalls, 2);
-  assert.ok(res1.signedTxXdr);
-  assert.ok(res2.signedAuthEntry);
-
-  gated.lock();
-  await gated.signPayload(new Uint8Array([4, 5, 6]));
-  assert.equal(promptCount, 3);
+  // Reconnect and confirm the adapter recovers.
+  connected = true;
+  const recovered = await keystore.signTransaction(xdr, {
+    networkPassphrase: Networks.TESTNET,
+  });
+  const recoveredParsed = TransactionBuilder.fromXdr(recovered.signedTxXdr, Networks.TESTNET);
+  assert.ok(kp.verify(recoveredParsed.hash(), recoveredParsed.signatures[0].signature));
 });

@@ -36,6 +36,8 @@ export interface HardwareWalletDevice {
   ): Promise<string | Uint8Array>;
   /** Optional raw 32-byte hash signing (omitted when the device forbids blind signing). */
   signHash?(derivationPath: string, hashBytes: Uint8Array): Promise<Uint8Array>;
+  /** Optional disconnect hook used to release the transport (e.g. WebHID/BLE session). */
+  disconnect?(): Promise<void>;
 }
 
 export interface HardwareWalletAccountConfig {
@@ -206,41 +208,58 @@ export class HardwareWalletKeystore implements Keystore {
     const signerAddress = await this.fetchPublicKey(account.id, account.derivationPath);
     const digest = hash(base64ToBytes(authEntry));
 
-    let rawSig: Uint8Array;
+    let result: string | Uint8Array;
     try {
       if (this.device.signAuthEntry) {
-        const res = await this.device.signAuthEntry(
+        result = await this.device.signAuthEntry(
           account.derivationPath,
           authEntry,
           options?.networkPassphrase
         );
-        rawSig = typeof res === "string" ? base64ToBytes(res) : res;
       } else if (this.device.signHash) {
-        rawSig = await this.device.signHash(account.derivationPath, digest);
+        result = await this.device.signHash(account.derivationPath, new Uint8Array(digest));
       } else {
-        throw new KeystoreError("SIGNING_FAILED", "Hardware device does not support auth entry signing");
+        throw new KeystoreError(
+          "SIGNING_FAILED",
+          "Hardware device does not support auth entry signing"
+        );
       }
     } catch (err) {
       throw mapDeviceError(err, "Hardware device failed to sign auth entry");
     }
 
-    if (!Keypair.fromPublicKey(signerAddress).verify(digest, rawSig)) {
-      throw new KeystoreError("SIGNING_FAILED", "Hardware auth entry signature failed verification");
+    const signature = result instanceof Uint8Array ? result : base64ToBytes(result);
+    if (!Keypair.fromPublicKey(signerAddress).verify(digest, signature)) {
+      throw new KeystoreError("SIGNING_FAILED", "Hardware device returned an invalid auth entry signature");
     }
-    return { signedAuthEntry: bytesToBase64(rawSig), signerAddress };
+    return { signature: bytesToBase64(signature), signerAddress };
   }
 
-  private async fetchPublicKey(id: string, derivationPath: string): Promise<string> {
-    const cached = this.publicKeyCache.get(id);
+  /**
+   * Releases the underlying hardware transport. Safe to call when the device
+   * does not expose a disconnect hook.
+   */
+  async disconnect(): Promise<void> {
+    this.publicKeyCache.clear();
+    if (!this.device.disconnect) return;
+    try {
+      await this.device.disconnect();
+    } catch (err) {
+      throw mapDeviceError(err, "Hardware device failed to disconnect");
+    }
+  }
+
+  private async fetchPublicKey(keyId: string, derivationPath: string): Promise<string> {
+    const cached = this.publicKeyCache.get(keyId);
     if (cached) return cached;
     let publicKey: string;
     try {
       publicKey = await this.device.getPublicKey(derivationPath);
     } catch (err) {
-      throw mapDeviceError(err, "Failed to read public key from hardware device");
+      throw mapDeviceError(err, "Hardware device failed to provide public key");
     }
-    const validated = assertValidPublicKey(publicKey);
-    this.publicKeyCache.set(id, validated);
-    return validated;
+    assertValidPublicKey(publicKey);
+    this.publicKeyCache.set(keyId, publicKey);
+    return publicKey;
   }
 }
