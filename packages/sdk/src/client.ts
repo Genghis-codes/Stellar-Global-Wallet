@@ -226,6 +226,34 @@ export interface ListClaimableBalancesResponse {
   balances: ClaimableBalance[];
 }
 
+/** Query parameters for `GET /api/v1/transactions/export`. */
+export interface ExportTransactionsCsvParams {
+  /** Inclusive lower bound (ISO-8601 date or timestamp). */
+  from?: string;
+  /** Exclusive upper bound (ISO-8601 date or timestamp). */
+  to?: string;
+  /** Optional account (G...) to scope the export to. */
+  account?: string;
+  /** Optional asset filter, e.g. `native` or `CODE:ISSUER`. */
+  asset?: string;
+}
+
+/**
+ * A streamed binary/text response. `body` is the raw `ReadableStream` from
+ * fetch (works in Node 18+, browsers and React Native); callers that need a
+ * string can use `text()`.
+ */
+export interface StreamedResponse {
+  status: number;
+  headers: Headers;
+  body: ReadableStream<Uint8Array> | null;
+  /** Suggested filename from `Content-Disposition`, when present. */
+  filename?: string;
+  /** Consume the whole body as text. */
+  text(): Promise<string>;
+}
+=======
+
 export class ApiClient {
   private readonly baseUrl: string;
   private readonly tokenStore: TokenStore;
@@ -307,6 +335,133 @@ export class ApiClient {
     await this.tokenStore.clear();
     this.onSessionExpired?.();
     throw new SessionExpiredError();
+  }
+
+  /**
+   * Stream a raw response body (no JSON parsing), with the same timeout,
+   * abort, transparent token refresh and retry handling as `request`.
+   */
+  async stream(path: string, options: RequestOptions = {}): Promise<StreamedResponse> {
+    const method = (options.method ?? 'GET').toUpperCase();
+    const timeoutMs = options.timeoutMs ?? this.timeoutMs;
+    const externalSignal = options.signal;
+
+    if (externalSignal?.aborted) {
+      throw new DOMException('Aborted', 'AbortError');
+    }
+
+    const controller = new AbortController();
+    let timedOut = false;
+    const onExternalAbort = () => controller.abort();
+    externalSignal?.addEventListener('abort', onExternalAbort, { once: true });
+
+    const timer =
+      timeoutMs !== undefined
+        ? setTimeout(() => {
+            timedOut = true;
+            controller.abort();
+          }, timeoutMs)
+        : undefined;
+
+    try {
+      let attempt = 0;
+      let refreshed = false;
+
+      for (;;) {
+        const tokens = await this.tokenStore.get();
+        const headers: Record<string, string> = {
+          ...(options.body !== undefined ? { 'Content-Type': 'application/json' } : {}),
+          ...(tokens?.accessToken ? { Authorization: `Bearer ${tokens.accessToken}` } : {}),
+          ...(options.idempotencyKey ? { 'Idempotency-Key': options.idempotencyKey } : {}),
+          ...options.headers,
+        };
+
+        let response: Response;
+        try {
+          response = await this.fetchImpl(`${this.baseUrl}${path}`, {
+            method,
+            headers,
+            body: options.body !== undefined ? JSON.stringify(options.body) : undefined,
+            signal: controller.signal,
+          });
+        } catch (err) {
+          if (timedOut) {
+            throw new RequestTimeoutError(timeoutMs!);
+          }
+          throw err;
+        }
+
+        if (response.status === 401 && !refreshed) {
+          const body = await response.clone().json().catch(() => undefined);
+          const { code } = readErrorBody(body);
+          if (code === 'TOKEN_EXPIRED') {
+            refreshed = true;
+            await this.refresh();
+            continue;
+          }
+        }
+
+        if ((response.status === 429 || response.status === 503) && attempt < this.maxRetries) {
+          const retryable = IDEMPOTENT_METHODS.has(method) || Boolean(options.idempotencyKey);
+          if (retryable) {
+            const retryAfter = parseRetryAfter(response.headers.get('Retry-After'));
+            const backoff = retryAfter ?? this.baseDelayMs * 2 ** attempt + Math.random() * this.baseDelayMs;
+            attempt += 1;
+            await sleep(backoff, controller.signal);
+            continue;
+          }
+        }
+
+        if (!response.ok) {
+          const body = await response.json().catch(() => undefined);
+          const { code, message } = readErrorBody(body);
+          throw new ApiError(message ?? `Request failed with status ${response.status}`, response.status, code, body);
+        }
+
+        const disposition = response.headers.get('Content-Disposition');
+        const filenameMatch = disposition ? /filename\*?=(?:UTF-8'')?"?([^";]+)"?/i.exec(disposition) : null;
+        const filename = filenameMatch ? decodeURIComponent(filenameMatch[1]) : undefined;
+
+        return {
+          status: response.status,
+          headers: response.headers,
+          body: response.body,
+          filename,
+          text: () => response.text(),
+        };
+      }
+    } catch (err) {
+      if (timedOut) {
+        throw new RequestTimeoutError(timeoutMs!);
+      }
+      throw err;
+    } finally {
+      if (timer !== undefined) clearTimeout(timer);
+      externalSignal?.removeEventListener('abort', onExternalAbort);
+    }
+  }
+
+  /**
+   * Download the full transaction history as CSV from the backend export
+   * endpoint. Returns a streamed response so callers can pipe it to disk or
+   * consume it incrementally without buffering the whole export in memory.
+   */
+  async exportTransactionsCsv(
+    params: ExportTransactionsCsvParams = {},
+    options: Omit<RequestOptions, 'method' | 'body'> = {},
+  ): Promise<StreamedResponse> {
+    const query = new URLSearchParams();
+    if (params.from) query.set('from', params.from);
+    if (params.to) query.set('to', params.to);
+    if (params.account) query.set('account', params.account);
+    if (params.asset) query.set('asset', params.asset);
+    const qs = query.toString();
+    const path = `/api/v1/transactions/export${qs ? `?${qs}` : ''}`;
+    return this.stream(path, {
+      ...options,
+      method: 'GET',
+      headers: { Accept: 'text/csv', ...options.headers },
+    });
   }
 
   /**

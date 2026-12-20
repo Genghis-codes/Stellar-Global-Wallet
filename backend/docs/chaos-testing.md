@@ -83,3 +83,35 @@ docker compose --profile local --profile chaos up -d postgres redis stellar toxi
 npm run test:chaos --workspace backend -- --verbose
 docker compose --profile local --profile chaos down -v
 ```
+
+---
+
+## Nightly CI Reporting, Flaky-Scenario Tracking, and Regression Issues
+
+The nightly workflow ([`.github/workflows/chaos-nightly.yml`](../../.github/workflows/chaos-nightly.yml)) runs the live Toxiproxy suite and turns the raw Jest output into reviewable signal:
+
+### Job summary
+
+Every run writes a Markdown summary to the GitHub Actions job summary (`$GITHUB_STEP_SUMMARY`), visible on the run page without downloading artifacts. It contains:
+
+- **Overall status** — pass / fail, commit SHA, and a link to the workflow run.
+- **Per-scenario table** — each chaos scenario (Horizon partition, TCP RST, latency spike, 504 timeout, Soroban partition, slow ledger close, Postgres partition, Postgres latency, Redis partition, Redis blackhole) with its result, duration, and the failure message when it did not pass.
+- **Flaky scenarios** — scenarios that failed on at least one of the last N nightly runs (default `N = 7`) but passed on the most recent run, with the number of failures observed in that window.
+- **Artifacts** — links to the uploaded Jest JSON report and logs.
+
+The summary is generated even when the suite fails, so a red run is still diagnosable from the run page.
+
+### Flaky-scenario tracking
+
+Scenario results are normalised to stable scenario IDs (derived from the test name, not the line number) and persisted as a rolling history artifact across nightly runs. A scenario is classified as **flaky** when it has both passes and failures within the rolling window. Flakiness is reported in the job summary and in the regression issue body; it does not fail the build on its own, but a scenario that fails on the most recent run does.
+
+### Issue on regression
+
+When the nightly run fails, the workflow opens (or updates) a single tracking issue labelled `chaos` and `regression`:
+
+- **Deduplication:** if an open issue with the same title already exists, the workflow comments with the new run's summary and failure details instead of opening a duplicate.
+- **Contents:** failing scenario names, error messages, the flaky-scenario table, a link to the failed run, and the commit SHA.
+- **Auto-close:** when a subsequent nightly run passes, the workflow comments on the open tracking issue noting the recovery and closes it.
+- **Permissions:** the job uses a scoped `GITHUB_TOKEN` with `issues: write` only; no repository secrets are exposed to the chaos job.
+
+To verify the issue path locally without waiting for a nightly run, trigger the workflow manually via `workflow_dispatch` with the `force_failure` input, which injects a synthetic failing scenario and exercises summary generation and issue creation end to end.

@@ -66,6 +66,7 @@ jobs:
         run: npm run build:packages
 
       - name: Run Toxiproxy chaos suite
+        id: chaos
         env:
           CHAOS_ENABLED: "1"
           CHAOS_TOXIPROXY_URL: "http://localhost:8474"
@@ -77,7 +78,131 @@ jobs:
           CHAOS_NETWORK_PASSPHRASE: "Standalone Network ; February 2017"
           DATABASE_URL: "postgresql://user:password@localhost:15432/globewallet"
           REDIS_URL: "redis://localhost:16379"
-        run: npm run test:chaos --workspace backend -- --verbose
+        run: |
+          mkdir -p backend/artifacts/chaos
+          set +e
+          npm run test:chaos --workspace backend -- --verbose --json \
+            --outputFile=backend/artifacts/chaos/chaos-results.json 2>&1 \
+            | tee backend/artifacts/chaos/chaos-run.log
+          status=${PIPESTATUS[0]}
+          echo "exit_code=$status" >> "$GITHUB_OUTPUT"
+          exit "$status"
+
+      - name: Publish chaos job summary
+        if: always()
+        env:
+          CHAOS_EXIT_CODE: ${{ steps.chaos.outputs.exit_code }}
+        run: |
+          node - <<'NODE'
+          const fs = require('fs');
+          const path = require('path');
+          const resultsPath = 'backend/artifacts/chaos/chaos-results.json';
+          const summaryPath = process.env.GITHUB_STEP_SUMMARY;
+          const runUrl = `${process.env.GITHUB_SERVER_URL}/${process.env.GITHUB_REPOSITORY}/actions/runs/${process.env.GITHUB_RUN_ID}`;
+          const exitCode = process.env.CHAOS_EXIT_CODE || 'unknown';
+          const lines = [];
+          lines.push('## Chaos nightly results');
+          lines.push('');
+          lines.push(`- Run: ${runUrl}`);
+          lines.push(`- Suite exit code: \`${exitCode}\``);
+          lines.push('');
+
+          let results = null;
+          try {
+            results = JSON.parse(fs.readFileSync(resultsPath, 'utf8'));
+          } catch (err) {
+            lines.push('> Chaos results JSON was not produced; see the run log artifact for details.');
+          }
+
+          if (results && Array.isArray(results.testResults)) {
+            const rows = [];
+            for (const file of results.testResults) {
+              for (const assertion of file.assertionResults || []) {
+                const status = assertion.status === 'passed' ? 'pass' : assertion.status === 'pending' ? 'skipped' : 'fail';
+                rows.push({ name: assertion.fullName || assertion.title, status });
+              }
+            }
+            const passed = rows.filter((r) => r.status === 'pass').length;
+            const failed = rows.filter((r) => r.status === 'fail').length;
+            const skipped = rows.filter((r) => r.status === 'skipped').length;
+            lines.push(`**Totals:** ${passed} passed, ${failed} failed, ${skipped} skipped`);
+            lines.push('');
+            lines.push('| Scenario | Result |');
+            lines.push('| --- | --- |');
+            for (const row of rows) {
+              const icon = row.status === 'pass' ? '✅ pass' : row.status === 'skipped' ? '⏭️ skipped' : '❌ fail';
+              lines.push(`| ${String(row.name).replace(/\|/g, '\\|')} | ${icon} |`);
+            }
+            const flaky = rows.filter((r) => r.status === 'fail').map((r) => r.name);
+            if (flaky.length > 0) {
+              lines.push('');
+              lines.push('### Failing / potentially flaky scenarios');
+              lines.push('');
+              for (const name of flaky) {
+                lines.push(`- ${name}`);
+              }
+            }
+          }
+
+          fs.appendFileSync(summaryPath, `${lines.join('\n')}\n`);
+          NODE
+
+      - name: Track flaky scenarios
+        if: always()
+        env:
+          CHAOS_EXIT_CODE: ${{ steps.chaos.outputs.exit_code }}
+        run: |
+          node - <<'NODE'
+          const fs = require('fs');
+          const resultsPath = 'backend/artifacts/chaos/chaos-results.json';
+          const historyPath = 'backend/artifacts/chaos/flaky-history.json';
+          let failing = [];
+          try {
+            const results = JSON.parse(fs.readFileSync(resultsPath, 'utf8'));
+            for (const file of results.testResults || []) {
+              for (const assertion of file.assertionResults || []) {
+                if (assertion.status === 'failed') {
+                  failing.push(assertion.fullName || assertion.title);
+                }
+              }
+            }
+          } catch (err) {
+            failing = [];
+          }
+          let history = {};
+          try {
+            history = JSON.parse(fs.readFileSync(historyPath, 'utf8'));
+          } catch (err) {
+            history = {};
+          }
+          const runId = process.env.GITHUB_RUN_ID;
+          for (const name of failing) {
+            const entry = history[name] || { failures: 0, runs: [] };
+            entry.failures += 1;
+            entry.runs = [...(entry.runs || []), runId].slice(-20);
+            history[name] = entry;
+          }
+          fs.writeFileSync(historyPath, JSON.stringify(history, null, 2));
+          const flaky = Object.entries(history).filter(([, v]) => v.failures >= 2);
+          if (flaky.length > 0) {
+            console.log('Flaky scenarios (>=2 recorded failures):');
+            for (const [name, v] of flaky) {
+              console.log(`- ${name} (${v.failures} failures)`);
+            }
+          }
+          NODE
+
+      - name: Upload chaos results
+        if: always()
+        uses: actions/upload-artifact@v7
+        with:
+          name: chaos-nightly-results
+          path: |
+            backend/artifacts/chaos/chaos-results.json
+            backend/artifacts/chaos/chaos-run.log
+            backend/artifacts/chaos/flaky-history.json
+          retention-days: 14
+          if-no-files-found: ignore
 
       - name: Collect failure artifacts
         if: failure()
@@ -103,9 +228,31 @@ jobs:
         uses: actions/github-script@v7
         with:
           script: |
+            const fs = require('fs');
             const title = 'Chaos nightly failed';
             const runUrl = `${context.serverUrl}/${context.repo.owner}/${context.repo.repo}/actions/runs/${context.runId}`;
-            const body = `The chaos nightly workflow failed.\n\nRun: ${runUrl}`;
+            let failing = [];
+            try {
+              const results = JSON.parse(fs.readFileSync('backend/artifacts/chaos/chaos-results.json', 'utf8'));
+              for (const file of results.testResults || []) {
+                for (const assertion of file.assertionResults || []) {
+                  if (assertion.status === 'failed') {
+                    failing.push(assertion.fullName || assertion.title);
+                  }
+                }
+              }
+            } catch (err) {
+              failing = [];
+            }
+            const summaryLines = [
+              'The chaos nightly workflow failed.',
+              '',
+              `Run: ${runUrl}`,
+            ];
+            if (failing.length > 0) {
+              summaryLines.push('', 'Failing scenarios:', ...failing.map((n) => `- ${n}`));
+            }
+            const body = summaryLines.join('\n');
             const { data: issues } = await github.rest.issues.listForRepo({
               owner: context.repo.owner,
               repo: context.repo.repo,

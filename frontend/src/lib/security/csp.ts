@@ -10,7 +10,10 @@ export interface CspOptions {
   nonce: string;
   apiUrl: string;
   horizonUrl: string;
-  /** Development needs 'unsafe-eval' (React debugging) and inline styles (error overlay). */
+  /**
+   * Development needs 'unsafe-eval' (React debugging) and inline styles (error overlay).
+   * Production output never includes 'unsafe-eval' or 'unsafe-inline'.
+   */
   isDev?: boolean;
 }
 
@@ -46,6 +49,7 @@ export function buildCsp({ nonce, apiUrl, horizonUrl, isDev = false }: CspOption
 
   const directives: Record<string, string[]> = {
     "default-src": ["'self'"],
+    // 'unsafe-eval' is only ever added in development; production stays eval-free.
     "script-src": ["'self'", `'nonce-${nonce}'`, "'strict-dynamic'", ...(isDev ? ["'unsafe-eval'"] : [])],
     "style-src": ["'self'", ...(isDev ? ["'unsafe-inline'"] : [`'nonce-${nonce}'`])],
     "img-src": ["'self'", "data:", "blob:"],

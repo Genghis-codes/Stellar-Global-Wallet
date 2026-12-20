@@ -56,6 +56,24 @@ info:
     secret, the wrapping key, or the passphrase. See
     [`docs/key-backup.md`](./key-backup.md) for the client-side encryption spec,
     recovery flow and threat model.
+
+    ## Activity export (#467)
+
+    `GET /api/v1/transactions/export` streams the authenticated user's full
+    transaction history as CSV. The frontend no longer builds CSV client-side
+    (which was limited to the pages already loaded in the browser); it calls
+    this endpoint and streams the response straight to a download. The response
+    is `text/csv` with `Content-Disposition: attachment`, so clients should
+    treat it as an opaque byte stream rather than buffering it in memory.
+
+    ## Address book sync (#468)
+
+    The `/api/v1/contacts` endpoints back the frontend address book. Contacts
+    are stored server-side per user so they survive across devices. Writes are
+    optimistic-concurrency controlled with an `updatedAt` timestamp and an
+    optional `If-Unmodified-Since` header; conflicting writes return `409`
+    with `CONTACT_CONFLICT` and the current server copy so the client can
+    merge or retry.
 servers:
   - url: http://localhost:4000
     description: Local development
@@ -235,6 +253,390 @@ paths:
             application/json:
               schema:
                 $ref: "#/components/schemas/ErrorResponse"
+  /api/v1/transactions/export:
+    get:
+      summary: Export the authenticated user's full transaction history as CSV
+      description: >-
+        Streams every transaction for the authenticated user (not just the
+        pages currently loaded in the client) as a CSV document. The response
+        is streamed chunk-by-chunk; clients should pipe it to a file rather
+        than buffering the whole body. Rows are ordered by `createdAt`
+        descending. Amounts are emitted as decimal strings (see the amount
+        convention above). The frontend activity export uses this endpoint
+        instead of building CSV client-side.
+      operationId: exportTransactionsCsv
+      security:
+        - bearerAuth: []
+      parameters:
+        - $ref: "#/components/parameters/RequestId"
+        - name: from
+          in: query
+          required: false
+          description: Inclusive lower bound on transaction `createdAt` (ISO 8601).
+          schema:
+            type: string
+            format: date-time
+        - name: to
+          in: query
+          required: false
+          description: Exclusive upper bound on transaction `createdAt` (ISO 8601).
+          schema:
+            type: string
+            format: date-time
+        - name: asset
+          in: query
+          required: false
+          description: Restrict the export to a single asset code (e.g. `XLM`, `USDC`).
+          schema:
+            type: string
+            maxLength: 12
+        - name: status
+          in: query
+          required: false
+          description: Restrict the export to transactions with this status.
+          schema:
+            type: string
+            enum: [pending, success, failed]
+      responses:
+        "200":
+          description: CSV stream of the user's transactions.
+          headers:
+            X-Request-Id:
+              $ref: "#/components/headers/X-Request-Id"
+            Content-Disposition:
+              description: Attachment filename, e.g. `attachment; filename="transactions.csv"`.
+              schema:
+                type: string
+            Cache-Control:
+              description: Always `no-store`; exports are user-specific.
+              schema:
+                type: string
+          content:
+            text/csv:
+              schema:
+                type: string
+                description: >-
+                  CSV document with a header row followed by one row per
+                  transaction. Streamed; do not assume a fixed `Content-Length`.
+        "400":
+          description: >-
+            Invalid query parameters (e.g. `VALIDATION_ERROR` for a malformed
+            date or unknown status).
+          headers:
+            X-Request-Id:
+              $ref: "#/components/headers/X-Request-Id"
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ErrorResponse"
+        "401":
+          description: Missing or invalid bearer token.
+          headers:
+            X-Request-Id:
+              $ref: "#/components/headers/X-Request-Id"
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ErrorResponse"
+        "429":
+          description: Rate limit exceeded (`EXPORT_RATE_LIMITED`).
+          headers:
+            X-Request-Id:
+              $ref: "#/components/headers/X-Request-Id"
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ErrorResponse"
+        "500":
+          description: Export generation failed (`EXPORT_FAILED`).
+          headers:
+            X-Request-Id:
+              $ref: "#/components/headers/X-Request-Id"
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ErrorResponse"
+  /api/v1/contacts:
+    get:
+      summary: List the authenticated user's address book contacts
+      description: >-
+        Returns all contacts stored for the authenticated user, ordered by
+        `name`. The frontend contacts store syncs against this endpoint so
+        contacts added on one device appear on another.
+      operationId: listContacts
+      security:
+        - bearerAuth: []
+      parameters:
+        - $ref: "#/components/parameters/RequestId"
+        - name: since
+          in: query
+          required: false
+          description: >-
+            Only return contacts updated at or after this timestamp (ISO 8601).
+            Used for incremental sync.
+          schema:
+            type: string
+            format: date-time
+      responses:
+        "200":
+          description: The user's contacts.
+          headers:
+            X-Request-Id:
+              $ref: "#/components/headers/X-Request-Id"
+          content:
+            application/json:
+              schema:
+                type: object
+                required: [contacts]
+                properties:
+                  contacts:
+                    type: array
+                    items:
+                      $ref: "#/components/schemas/Contact"
+        "401":
+          description: Missing or invalid bearer token.
+          headers:
+            X-Request-Id:
+              $ref: "#/components/headers/X-Request-Id"
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ErrorResponse"
+        "429":
+          description: Rate limit exceeded (`CONTACTS_RATE_LIMITED`).
+          headers:
+            X-Request-Id:
+              $ref: "#/components/headers/X-Request-Id"
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ErrorResponse"
+    post:
+      summary: Create a contact in the authenticated user's address book
+      description: >-
+        Creates a contact. The Stellar address is checksum-validated at the
+        edge. If a contact with the same address already exists for the user,
+        the request fails with `409` and `CONTACT_ALREADY_EXISTS`.
+      operationId: createContact
+      security:
+        - bearerAuth: []
+      parameters:
+        - $ref: "#/components/parameters/RequestId"
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/ContactInput"
+      responses:
+        "201":
+          description: Contact created.
+          headers:
+            X-Request-Id:
+              $ref: "#/components/headers/X-Request-Id"
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Contact"
+        "400":
+          description: >-
+            Invalid input (e.g. `VALIDATION_ERROR` for a malformed address or
+            missing name).
+          headers:
+            X-Request-Id:
+              $ref: "#/components/headers/X-Request-Id"
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ErrorResponse"
+        "401":
+          description: Missing or invalid bearer token.
+          headers:
+            X-Request-Id:
+              $ref: "#/components/headers/X-Request-Id"
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ErrorResponse"
+        "409":
+          description: A contact with this address already exists (`CONTACT_ALREADY_EXISTS`).
+          headers:
+            X-Request-Id:
+              $ref: "#/components/headers/X-Request-Id"
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ErrorResponse"
+        "429":
+          description: Rate limit exceeded (`CONTACTS_RATE_LIMITED`).
+          headers:
+            X-Request-Id:
+              $ref: "#/components/headers/X-Request-Id"
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ErrorResponse"
+  /api/v1/contacts/{id}:
+    parameters:
+      - $ref: "#/components/parameters/RequestId"
+      - name: id
+        in: path
+        required: true
+        description: Server-assigned contact ID.
+        schema:
+          type: string
+    get:
+      summary: Fetch a single contact
+      operationId: getContact
+      security:
+        - bearerAuth: []
+      responses:
+        "200":
+          description: Contact found.
+          headers:
+            X-Request-Id:
+              $ref: "#/components/headers/X-Request-Id"
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Contact"
+        "401":
+          description: Missing or invalid bearer token.
+          headers:
+            X-Request-Id:
+              $ref: "#/components/headers/X-Request-Id"
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ErrorResponse"
+        "404":
+          description: Contact not found (`CONTACT_NOT_FOUND`).
+          headers:
+            X-Request-Id:
+              $ref: "#/components/headers/X-Request-Id"
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ErrorResponse"
+    patch:
+      summary: Update a contact
+      description: >-
+        Updates a contact. Conflict handling: send `If-Unmodified-Since` with
+        the `updatedAt` of the copy the client last saw. If the server copy has
+        changed since then, the request fails with `409` and
+        `CONTACT_CONFLICT`; the error envelope's `details.current` carries the
+        current server copy so the client can merge or retry. Omitting the
+        header applies last-write-wins.
+      operationId: updateContact
+      security:
+        - bearerAuth: []
+      parameters:
+        - name: If-Unmodified-Since
+          in: header
+          required: false
+          description: >-
+            `updatedAt` timestamp of the client's copy. A mismatch returns
+            `409 CONTACT_CONFLICT`.
+          schema:
+            type: string
+            format: date-time
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/ContactInput"
+      responses:
+        "200":
+          description: Contact updated.
+          headers:
+            X-Request-Id:
+              $ref: "#/components/headers/X-Request-Id"
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Contact"
+        "400":
+          description: Invalid input (`VALIDATION_ERROR`).
+          headers:
+            X-Request-Id:
+              $ref: "#/components/headers/X-Request-Id"
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ErrorResponse"
+        "401":
+          description: Missing or invalid bearer token.
+          headers:
+            X-Request-Id:
+              $ref: "#/components/headers/X-Request-Id"
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ErrorResponse"
+        "404":
+          description: Contact not found (`CONTACT_NOT_FOUND`).
+          headers:
+            X-Request-Id:
+              $ref: "#/components/headers/X-Request-Id"
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ErrorResponse"
+        "409":
+          description: >-
+            Concurrent modification (`CONTACT_CONFLICT`) or address already
+            used by another contact (`CONTACT_ALREADY_EXISTS`).
+          headers:
+            X-Request-Id:
+              $ref: "#/components/headers/X-Request-Id"
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ErrorResponse"
+    delete:
+      summary: Delete a contact
+      description: >-
+        Deletes a contact. Idempotent: deleting an already-deleted contact
+        returns `204`. If `If-Unmodified-Since` is supplied and the server copy
+        is newer, returns `409 CONTACT_CONFLICT`.
+      operationId: deleteContact
+      security:
+        - bearerAuth: []
+      parameters:
+        - name: If-Unmodified-Since
+          in: header
+          required: false
+          description: >-
+            `updatedAt` timestamp of the client's copy. A mismatch returns
+            `409 CONTACT_CONFLICT`.
+          schema:
+            type: string
+            format: date-time
+      responses:
+        "204":
+          description: Contact deleted (idempotent).
+          headers:
+            X-Request-Id:
+              $ref: "#/components/headers/X-Request-Id"
+        "401":
+          description: Missing or invalid bearer token.
+          headers:
+            X-Request-Id:
+              $ref: "#/components/headers/X-Request-Id"
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ErrorResponse"
+        "409":
+          description: Concurrent modification (`CONTACT_CONFLICT`).
+          headers:
+            X-Request-Id:
+              $ref: "#/components/headers/X-Request-Id"
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ErrorResponse"
 components:
   securitySchemes:
     bearerAuth:
@@ -295,3 +697,43 @@ components:
             latestLedger:
               type: integer
               description: Ledger sequence the fee stats were sampled at.
+    Contact:
+      type: object
+      description: A saved address-book entry.
+      required: [id, name, address, createdAt, updatedAt]
+      properties:
+        id:
+          type: string
+          description: Server-assigned contact ID.
+        name:
+          type: string
+          description: Display name for the contact.
+        address:
+          type: string
+          description: Checksum-validated Stellar address.
+        memo:
+          type: string
+          description: Optional memo associated with the contact.
+        createdAt:
+          type: string
+          format: date-time
+        updatedAt:
+          type: string
+          format: date-time
+          description: >-
+            Last modification timestamp. Send this back as
+            `If-Unmodified-Since` to detect conflicts.
+    ContactInput:
+      type: object
+      required: [name, address]
+      properties:
+        name:
+          type: string
+          minLength: 1
+          maxLength: 64
+        address:
+          type: string
+          description: Checksum-validated Stellar address.
+        memo:
+          type: string
+          maxLength: 64
