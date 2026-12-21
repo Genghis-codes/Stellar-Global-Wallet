@@ -2,8 +2,11 @@
 
 import { useCallback, useEffect, useMemo, useRef, useState, useSyncExternalStore } from "react";
 import { useAuth } from "@/hooks/useAuth";
+import { tokenStore } from "@/lib/api";
+import { env } from "@/lib/env";
 import {
   contactsKey,
+  createContactsApi,
   findContact,
   importContacts,
   readContacts,
@@ -17,6 +20,11 @@ import {
 } from "@/lib/contacts";
 
 const CHANGE_EVENT = "gw:contacts-changed";
+
+const contactsApi = createContactsApi({
+  baseUrl: env.apiUrl,
+  getToken: () => tokenStore.get()?.accessToken ?? null,
+});
 const EMPTY = "[]";
 
 function subscribe(onChange: () => void) {
@@ -89,7 +97,7 @@ export function useContacts() {
         setSyncError(null);
       }
       try {
-        const result = await syncContacts(target);
+        const result = await syncContacts(target, contactsApi);
         if (mounted.current && token === syncToken.current) {
           setSyncStatus("synced");
           setSyncError(null);
@@ -111,12 +119,10 @@ export function useContacts() {
 
   // Sync on mount and whenever the signed-in account changes.
   useEffect(() => {
-    if (!account) {
-      setSyncStatus("idle");
-      setSyncError(null);
-      return;
-    }
-    void runSync(account);
+    if (!account) return;
+    // Defer so the "syncing" state update happens outside the effect body.
+    const timer = setTimeout(() => void runSync(account), 0);
+    return () => clearTimeout(timer);
   }, [account, runSync]);
 
   const save = useCallback(
@@ -158,5 +164,15 @@ export function useContacts() {
 
   const lookup = useCallback((address: string | undefined, memo?: string) => findContact(contacts, address, memo), [contacts]);
 
-  return { contacts, save, remove, importFile, lookup, sync, syncStatus, syncError };
+  return {
+    contacts,
+    save,
+    remove,
+    importFile,
+    lookup,
+    sync,
+    // Signed out: nothing to sync, regardless of the last account's state.
+    syncStatus: account ? syncStatus : ("idle" as ContactsSyncStatus),
+    syncError: account ? syncError : null,
+  };
 }

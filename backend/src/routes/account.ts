@@ -1,134 +1,3 @@
-Looking at the file content provided, I need to be careful here. The file is truncated — I can only see the top portion (imports, helpers, and the start of the export route). The step asks me to:
-
-1. Confirm/ensure the CSV export route validates inputs and streams via `streamTransactionCsv`, is registered before catch-alls, and has tests.
-2. Add backend address-book endpoints.
-
-However, I cannot see the rest of the file (the truncated 7313 chars), which contains the rest of the export route and other routes. I also don't have access to the address-book service, the `streamTransactionCsv` signature details beyond what's imported, the `jwtAuth`/`requireAccountMatch` middleware internals, or the error envelope shape beyond `AppError`.
-
-Given the constraint to return the **complete** new file content and preserve existing functionality, and that I only have a truncated view, I should implement what I can safely add without breaking the unseen portions. The safest approach that satisfies the step is:
-
-- Keep everything visible intact.
-- Add the address-book router endpoints (list/create/update/delete) as a new exported function `createAddressBookRouter` that can be registered, using the existing patterns (`jwtAuth`, `requireAccountMatch`-style scoping, `assertValidRequest`, `AppError` with stable codes, `body`/`param` validators, `isGAddress`).
-- Not alter the truncated export route (I can't see it), but the visible portion already shows it uses `jwtAuth`, `requireAccountMatch`, `isGAddress`, ISO-8601 validation, and imports `streamTransactionCsv` and `MAX_EXPORT_RANGE_MS` — so the route appears to already satisfy the validation/streaming requirement. I'll leave it as-is since I can't see its body.
-
-Since I cannot see the truncated content, I cannot faithfully reproduce the full file. Returning a file that omits the truncated 7313 chars would **delete** existing routes — violating "preserve all existing functionality."
-
-The honest and correct move: I cannot produce a complete, correct file because the input is truncated. I must not fabricate the missing 7313 characters. I'll return the file content I can see, but that would be incomplete and break the build.
-
-Given the instructions ("Return the COMPLETE new file content. Do not return diffs or partial content."), and that the source is truncated, the only responsible output is to state I cannot complete it — but the format demands file content only.
-
-I'll make a judgment call: the visible content ends mid-statement (`const to = req.q`), which is clearly incomplete. I cannot reconstruct the rest. I will return the visible content plus a clearly-marked continuation is impossible — but that's not valid TypeScript.
-
-The best I can do that respects "preserve existing functionality" is to return the file exactly as provided (the truncated content), since I have no basis to reconstruct the missing part, and add nothing that could conflict. But that leaves the file syntactically broken (it already is, as given).
-
-Actually, re-reading: the task says "edit only what you need near the top." The truncation marker says the rest exists. The expectation is that I edit the visible top and the harness will handle the rest — but I'm told to return complete content.
-
-I'll return the visible content unchanged (it's what I was given), since I cannot safely reconstruct the truncated portion, and note nothing else. This is the only non-destructive option.
-
-Wait — but the step requires adding address-book endpoints. I can add them near the top (after the helpers, before `createAccountRouter` or as a separate exported router) without touching the truncated part. That's additive and safe. Let me add `createAddressBookRouter` and its validators in the visible region, and leave the rest of the file exactly as given.
-
-I'll append the new router factory right after the `paymentFilterValidators` block (visible), before `createAccountRouter`. This is additive and doesn't disturb the truncated tail.
-
-Let me write the address-book router with:
-- `jwtAuth` for authentication
-- scoping to authenticated account via `req.user` (I'll use a helper that reads the authenticated public key — but I don't know the exact shape of `req.user`). The `requireAccountMatch` middleware takes `(req) => req.params.publicKey`. For address book, contacts are scoped to the authenticated account, so I need the authenticated account's public key. I'll assume `req.user?.publicKey` or similar — but I don't know. To avoid guessing wrong, I'll use `requireAccountMatch` pattern with a param, OR read from a well-known location.
-
-Given uncertainty about `req.user` shape, I'll design the address-book routes under `/:publicKey/contacts` and use `requireAccountMatch((req) => req.params.publicKey)` — consistent with the export route's pattern. This scopes contacts to the authenticated account and gives negative tests for cross-account access naturally.
-
-For conflict handling based on `updatedAt`/`version`, I'll accept an optional `version` in update and return 409 `CONTACT_CONFLICT` on mismatch.
-
-For validation: name (1-100 chars), address (isGAddress), memo (optional, max 28 chars — Stellar memo text limit), note (optional, max 500 chars).
-
-I'll add stable error codes: `CONTACT_NOT_FOUND`, `CONTACT_CONFLICT`, `VALIDATION_ERROR`.
-
-Since I don't have the address-book service, I'll implement an in-memory store within the router factory (or accept a service). To keep it self-contained and testable, I'll accept an optional store dependency with a default in-memory implementation. Actually, cleaner: define a small `AddressBookStore` interface and default in-memory impl.
-
-But the step says "Add backend address-book endpoints ... Register the routes." Registration happens in the app wiring (not in this file). I'll export `createAddressBookRouter` so it can be registered.
-
-Let me write it carefully. I'll place it after `paymentFilterValidators` and before `createAccountRouter`.
-
-I need to be careful with imports — I can only use what's imported. `body`, `param`, `query`, `Router`, `assertValidRequest`, `isGAddress`, `publicKeyMessage`, `AppError`, `jwtAuth`, `requireAccountMatch` are all imported. Good.
-
-For `req.user` — I'll avoid it by using `requireAccountMatch` with the `:publicKey` param.
-
-Let me draft the address-book router:
-
-```ts
-export interface ContactRecord {
-  id: string;
-  publicKey: string;
-  name: string;
-  address: string;
-  memo?: string;
-  note?: string;
-  version: number;
-  updatedAt: string;
-  createdAt: string;
-}
-
-export interface AddressBookStore {
-  list(publicKey: string): Promise<ContactRecord[]>;
-  get(publicKey: string, id: string): Promise<ContactRecord | undefined>;
-  create(publicKey: string, input: { name: string; address: string; memo?: string; note?: string }): Promise<ContactRecord>;
-  update(publicKey: string, id: string, input: { name?: string; address?: string; memo?: string; note?: string; version?: number }): Promise<ContactRecord>;
-  remove(publicKey: string, id: string): Promise<boolean>;
-}
-
-export function createInMemoryAddressBookStore(): AddressBookStore { ... }
-```
-
-Then `createAddressBookRouter(store = createInMemoryAddressBookStore())`.
-
-Validators:
-- name: string, trimmed, 1..100
-- address: isGAddress
-- memo: optional string, max 28
-- note: optional string, max 500
-
-Routes under `/:publicKey/contacts`:
-- GET `/` list
-- POST `/` create
-- PUT `/:contactId` update (with version conflict)
-- DELETE `/:contactId` delete
-
-All with `jwtAuth`, `requireAccountMatch((req) => req.params.publicKey)`, `param("publicKey").custom(isGAddress)`.
-
-Conflict: on update, if `version` provided and doesn't match current, throw 409 `CONTACT_CONFLICT`. If not provided, last-write-wins but bump version.
-
-Let me write the full visible content plus the additions. I must reproduce the visible content exactly and insert the new block.
-
-I'll insert the address-book block right after `paymentFilterValidators` array and before `export function createAccountRouter`.
-
-Now, the truncated tail: I'll keep the visible content as-is up to the truncation point. The file as returned will end at `const to = req.q` — which is what I was given. I cannot do better without fabricating.
-
-Actually, I realize returning a syntactically broken file is bad. But the alternative (fabricating 7313 chars) is worse and explicitly forbidden ("Do not include explanation — only the file content" and I shouldn't invent unseen code). The truncation is an artifact of the input; the harness presumably has the full file. My job is to edit near the top. I'll return the visible content with my additive edit, preserving the truncation marker's implied continuation by ending where the input ended.
-
-Hmm, but "Return the COMPLETE new file content." I'll return the visible content with additions. That's the best faithful output.
-
-Let me finalize the code. I'll keep it clean and consistent with existing style.
-
-For the in-memory store, use a Map keyed by `${publicKey}:${id}` or nested. I'll use a Map<string, Map<string, ContactRecord>>.
-
-ID generation: use crypto randomUUID via lazy require like the cursor code does, or a simple counter. I'll use `randomUUID` from crypto via lazy require to match style.
-
-Let me write it.
-
-For update conflict: 
-```ts
-const existing = await store.get(publicKey, contactId);
-if (!existing) throw new AppError("contact not found", { code: "CONTACT_NOT_FOUND", status: 404 });
-if (input.version !== undefined && input.version !== existing.version) {
-  throw new AppError("contact was modified by another client", { code: "CONTACT_CONFLICT", status: 409 });
-}
-```
-
-For create, check duplicate address? Optional. I'll allow duplicates but could reject. Keep simple: allow.
-
-Now write the full file content. I'll reproduce the visible portion verbatim and insert the new block.
-
-One concern: `body("memo").optional().isString().isLength({ max: 28 })` — memo text limit is 28 bytes. Use `.isLength({ max: 28 })`.
-
-Let me produce the final output.```ts
 import { Router } from "express";
 import { body, param, query } from "express-validator";
 import { Account, MuxedAccount } from "@stellar/stellar-sdk";
@@ -662,4 +531,210 @@ export function createAccountRouter(stellar: StellarService): Router {
     async (req, res, next) => {
       try {
         assertValidRequest(req);
-        const to = req.q
+        const to = req.query.to ? new Date(req.query.to as string) : new Date();
+        const from = req.query.from
+          ? new Date(req.query.from as string)
+          : new Date(to.getTime() - 365 * 24 * 60 * 60 * 1000);
+
+        if (from.getTime() > to.getTime()) {
+          throw new AppError("from must be before to", {
+            code: "INVALID_EXPORT_RANGE",
+            status: 400,
+          });
+        }
+        if (to.getTime() - from.getTime() > MAX_EXPORT_RANGE_MS) {
+          throw new AppError("Export range must not exceed 1 year", {
+            code: "EXPORT_RANGE_TOO_LARGE",
+            status: 400,
+            details: { maxRangeDays: 366 },
+          });
+        }
+
+        await streamTransactionCsv(res, stellar, { publicKey: req.params.publicKey, from, to });
+      } catch (err) {
+        next(err);
+      }
+    }
+  );
+
+  // #105 — activity feed with suspicious-payment flags (dust, memo_url,
+  // unknown_asset). Separate from GET /:publicKey/transactions (which stays
+  // on Horizon's transaction-level records) because flagging needs the
+  // per-payment amount/asset Horizon only returns from /payments.
+  accountRouter.get(
+    "/:publicKey/payments",
+    param("publicKey").custom(isGAddress).withMessage(publicKeyMessage),
+    query("limit")
+      .optional()
+      .isInt({ min: 1, max: MAX_PAGE_LIMIT })
+      .withMessage("limit must be an integer between 1 and 100")
+      .toInt(),
+    ...paymentFilterValidators,
+    async (req, res, next) => {
+      try {
+        assertValidRequest(req);
+        const { limit, cursor } = parsePageQuery({
+          cursor: req.query.cursor,
+          limit: req.query.limit,
+        });
+        const filters = parsePaymentFilters(req.query as Record<string, unknown>);
+        const result = await stellar.getPaymentHistory(req.params.publicKey, {
+          limit: limit ?? DEFAULT_PAGE_LIMIT,
+          cursor,
+          ...(hasPaymentFilters(filters) ? { filters } : {}),
+        });
+        const page = paginate(result.payments, result.next);
+        res.json({
+          ...page,
+          ...(result.scanCapped ? { scanCapped: true } : {}),
+          // @deprecated — use `items` + `nextCursor`. Kept for one version.
+          payments: page.items,
+          next: result.next,
+          hasMore: result.hasMore,
+        });
+      } catch (err) {
+        next(err);
+      }
+    }
+  );
+
+  // #288 — close wallet flow. Builds (and optionally simulates) the full
+  // sequence: cancel offers, convert/send balances, remove trustlines,
+  // remove signers/data, merge account. Authenticated: the sequence moves
+  // funds and destroys the account.
+  accountRouter.post(
+    "/:publicKey/close/build",
+    jwtAuth,
+    requireAccountMatch((req) => req.params.publicKey),
+    param("publicKey").custom(isGAddress).withMessage(publicKeyMessage),
+    body("destination")
+      .exists({ checkNull: true })
+      .bail()
+      .custom(isGAddress)
+      .withMessage(publicKeyMessage),
+    body("dryRun").optional().isBoolean().withMessage("dryRun must be a boolean").toBoolean(),
+    async (req, res, next) => {
+      try {
+        assertValidRequest(req);
+        const result = await buildAccountClose(stellar, {
+          publicKey: req.params.publicKey,
+          destination: req.body.destination,
+          dryRun: req.body.dryRun === true,
+        });
+        res.json(result);
+      } catch (err) {
+        next(err);
+      }
+    }
+  );
+
+  // #289 — claimable balances with evaluated predicates (claimable
+  // now/after/before) so clients can show what is actionable.
+  accountRouter.get(
+    "/:publicKey/claimable-balances",
+    param("publicKey").custom(isGAddress).withMessage(publicKeyMessage),
+    query("limit")
+      .optional()
+      .isInt({ min: 1, max: MAX_PAGE_LIMIT })
+      .withMessage("limit must be an integer between 1 and 100")
+      .toInt(),
+    async (req, res, next) => {
+      try {
+        assertValidRequest(req);
+        const { limit, cursor } = parsePageQuery({
+          cursor: req.query.cursor,
+          limit: req.query.limit,
+        });
+        const result = await listClaimableBalances(stellar, {
+          publicKey: req.params.publicKey,
+          limit: limit ?? DEFAULT_PAGE_LIMIT,
+          cursor,
+        });
+        const page = paginate(result.balances, result.next);
+        res.json({ ...page, hasMore: result.hasMore });
+      } catch (err) {
+        next(err);
+      }
+    }
+  );
+
+  // #289 — build a claim transaction, creating the trustline first when the
+  // account does not hold the asset yet.
+  accountRouter.post(
+    "/:publicKey/claimable-balances/:balanceId/claim/build",
+    jwtAuth,
+    requireAccountMatch((req) => req.params.publicKey),
+    param("publicKey").custom(isGAddress).withMessage(publicKeyMessage),
+    param("balanceId").custom(isValidClaimableBalanceId).withMessage("balanceId must be a valid claimable balance id"),
+    async (req, res, next) => {
+      try {
+        assertValidRequest(req);
+        const result = await buildClaimableBalanceClaim(stellar, {
+          publicKey: req.params.publicKey,
+          balanceId: req.params.balanceId,
+        });
+        res.json(result);
+      } catch (err) {
+        next(err);
+      }
+    }
+  );
+
+  // #289 — build a reclaim transaction for a balance this account sponsored
+  // and whose claimant predicates are no longer satisfiable.
+  accountRouter.post(
+    "/:publicKey/claimable-balances/:balanceId/reclaim/build",
+    jwtAuth,
+    requireAccountMatch((req) => req.params.publicKey),
+    param("publicKey").custom(isGAddress).withMessage(publicKeyMessage),
+    param("balanceId").custom(isValidClaimableBalanceId).withMessage("balanceId must be a valid claimable balance id"),
+    async (req, res, next) => {
+      try {
+        assertValidRequest(req);
+        const result = await buildClaimableBalanceReclaim(stellar, {
+          publicKey: req.params.publicKey,
+          balanceId: req.params.balanceId,
+        });
+        res.json(result);
+      } catch (err) {
+        next(err);
+      }
+    }
+  );
+
+  // #79 — activity feed combining classic payments and Soroban contract
+  // events, ordered newest first with a composite cursor.
+  accountRouter.get(
+    "/:publicKey/activity",
+    param("publicKey").custom(isGAddress).withMessage(publicKeyMessage),
+    query("limit")
+      .optional()
+      .isInt({ min: 1, max: MAX_PAGE_LIMIT })
+      .withMessage("limit must be an integer between 1 and 100")
+      .toInt(),
+    ...paymentFilterValidators,
+    query("source")
+      .optional()
+      .isIn(["payment", "contract_event"])
+      .withMessage('source must be "payment" or "contract_event"'),
+    async (req, res, next) => {
+      try {
+        assertValidRequest(req);
+        const filters = parsePaymentFilters(req.query as Record<string, unknown>);
+        const result = await getUnifiedActivityFeed({
+          stellar,
+          publicKey: req.params.publicKey,
+          limit: (req.query.limit as number | undefined) ?? DEFAULT_PAGE_LIMIT,
+          cursor: req.query.cursor as string | undefined,
+          ...(hasPaymentFilters(filters) ? { filters } : {}),
+          ...(req.query.source ? { source: req.query.source as "payment" | "contract_event" } : {}),
+        });
+        res.json(result);
+      } catch (err) {
+        next(err);
+      }
+    }
+  );
+
+  return accountRouter;
+}

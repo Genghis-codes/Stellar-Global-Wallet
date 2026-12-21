@@ -21,7 +21,6 @@ name: Release
 #     --certificate-oidc-issuer https://token.actions.githubusercontent.com \
 #     --bundle <artifact>.bundle <artifact>
 #   gh attestation verify <artifact> --repo Genghis-codes/Stellar-Global-Wallet
-=======
 
 on:
   push:
@@ -36,7 +35,6 @@ permissions:
   pull-requests: write
   id-token: write # required for npm provenance and keyless Sigstore signing
   attestations: write # required for SLSA provenance attestations
-=======
 
 jobs:
   dry-run:

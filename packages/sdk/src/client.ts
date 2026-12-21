@@ -252,7 +252,6 @@ export interface StreamedResponse {
   /** Consume the whole body as text. */
   text(): Promise<string>;
 }
-=======
 
 export class ApiClient {
   private readonly baseUrl: string;
@@ -315,12 +314,35 @@ export class ApiClient {
       });
 
       if (!response.ok) {
-        await this.expireSession();
+        // Only a rejected refresh token (401/403) ends the session. A
+        // transient failure (429, 5xx, gateway errors) must not sign the user
+        // out: surface it and keep the stored tokens so a later call can retry.
+        if (response.status === 401 || response.status === 403) {
+          await this.expireSession();
+        }
+        const body = await this.safeJson(response);
+        const { code, message } = readErrorBody(body);
+        throw new ApiError(
+          message ?? `Token refresh failed with status ${response.status}`,
+          response.status,
+          code,
+          body
+        );
       }
 
-      const data = (await response.json()) as AuthTokens;
-      await this.tokenStore.set(data);
-      return data.accessToken;
+      // Refresh tokens rotate on every use, so store the new pair.
+      const data = ((await this.safeJson(response)) ?? {}) as {
+        accessToken?: string;
+        refreshToken?: string;
+      };
+      if (!data.accessToken) {
+        await this.expireSession();
+      }
+      await this.tokenStore.set({
+        accessToken: data.accessToken!,
+        refreshToken: data.refreshToken ?? current?.refreshToken,
+      });
+      return data.accessToken!;
     } catch (err) {
       if (timedOut) {
         throw new RequestTimeoutError(timeoutMs!);
@@ -328,6 +350,16 @@ export class ApiClient {
       throw err;
     } finally {
       if (timer !== undefined) clearTimeout(timer);
+    }
+  }
+
+  private async safeJson(res: Response): Promise<unknown> {
+    const text = await res.text();
+    if (!text) return null;
+    try {
+      return JSON.parse(text);
+    } catch {
+      return text;
     }
   }
 
@@ -559,4 +591,9 @@ export class ApiClient {
       externalSignal?.removeEventListener('abort', onExternalAbort);
     }
   }
+}
+
+/** Create an `ApiClient` for the GlobeWallet REST API. */
+export function createClient(options: ApiClientOptions): ApiClient {
+  return new ApiClient(options);
 }

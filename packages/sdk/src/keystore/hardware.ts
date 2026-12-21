@@ -232,7 +232,7 @@ export class HardwareWalletKeystore implements Keystore {
     if (!Keypair.fromPublicKey(signerAddress).verify(digest, signature)) {
       throw new KeystoreError("SIGNING_FAILED", "Hardware device returned an invalid auth entry signature");
     }
-    return { signature: bytesToBase64(signature), signerAddress };
+    return { signedAuthEntry: bytesToBase64(signature), signerAddress };
   }
 
   /**

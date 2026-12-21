@@ -12,8 +12,7 @@
     "changeset": "changeset",
     "version-packages": "changeset version",
     "release": "npm run build:packages && changeset publish",
-    "build:packages": "npm run build --workspace packages/bindings/globe-wallet && npm run build --workspace packages/sdk",
-    "validate:fixtures": "node packages/fixtures/validate-fixtures.mjs"
+    "build:packages": "npm run build --workspace packages/bindings/globe-wallet && npm run build --workspace packages/sdk"
   },
   "devDependencies": {
     "@changesets/cli": "^3.1.0"
