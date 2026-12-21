@@ -9,6 +9,19 @@ name: Release
 #   "Version Packages" PR; if that PR has already been merged (so
 #   .changeset/*.md changesets were consumed into version bumps), publishes
 #   the bumped packages to npm with provenance.
+#
+# Supply-chain integrity:
+# - Published npm packages carry npm provenance (OIDC, id-token: write).
+# - Release tarballs are signed with Sigstore/cosign (keyless, OIDC) and
+#   attested with SLSA provenance (attestations: write).
+#
+# Verifying a release artifact:
+#   cosign verify-blob \
+#     --certificate-identity-regexp 'https://github.com/Genghis-codes/Stellar-Global-Wallet/.*' \
+#     --certificate-oidc-issuer https://token.actions.githubusercontent.com \
+#     --bundle <artifact>.bundle <artifact>
+#   gh attestation verify <artifact> --repo Genghis-codes/Stellar-Global-Wallet
+=======
 
 on:
   push:
@@ -21,7 +34,9 @@ concurrency: ${{ github.workflow }}-${{ github.ref }}
 permissions:
   contents: write
   pull-requests: write
-  id-token: write # required for npm provenance
+  id-token: write # required for npm provenance and keyless Sigstore signing
+  attestations: write # required for SLSA provenance attestations
+=======
 
 jobs:
   dry-run:
@@ -52,6 +67,9 @@ jobs:
   version-or-publish:
     if: github.event_name == 'push' && github.ref == 'refs/heads/main'
     runs-on: ubuntu-latest
+    outputs:
+      published: ${{ steps.changesets.outputs.published }}
+      publishedPackages: ${{ steps.changesets.outputs.publishedPackages }}
     steps:
       - name: Check out repository
         uses: actions/checkout@v7
@@ -72,6 +90,7 @@ jobs:
         run: npm run build:packages
 
       - name: Create release PR or publish to npm
+        id: changesets
         uses: changesets/action@v2
         with:
           publish: npm run release
@@ -80,3 +99,59 @@ jobs:
         env:
           GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
           NODE_AUTH_TOKEN: ${{ secrets.NPM_TOKEN }}
+
+  sign-and-attest:
+    needs: version-or-publish
+    if: needs.version-or-publish.outputs.published == 'true'
+    runs-on: ubuntu-latest
+    permissions:
+      contents: read
+      id-token: write # keyless Sigstore signing
+      attestations: write # SLSA provenance attestations
+    steps:
+      - name: Check out repository
+        uses: actions/checkout@v7
+        with:
+          fetch-depth: 0
+
+      - name: Set up Node.js
+        uses: actions/setup-node@v7
+        with:
+          node-version: 22
+          cache: npm
+
+      - name: Install workspace dependencies
+        run: npm ci
+
+      - name: Build publishable packages
+        run: npm run build:packages
+
+      - name: Pack release artifacts
+        run: |
+          mkdir -p release-artifacts
+          npm pack --workspaces --pack-destination release-artifacts
+
+      - name: Install cosign
+        uses: sigstore/cosign-installer@v3
+
+      - name: Sign release artifacts with Sigstore (keyless)
+        run: |
+          for artifact in release-artifacts/*.tgz; do
+            cosign sign-blob --yes \
+              --bundle "${artifact}.bundle" \
+              "${artifact}"
+          done
+
+      - name: Generate SLSA provenance attestation
+        uses: actions/attest-build-provenance@v2
+        with:
+          subject-path: release-artifacts/*.tgz
+
+      - name: Upload signed artifacts and bundles
+        uses: actions/upload-artifact@v4
+        with:
+          name: signed-release-artifacts
+          path: |
+            release-artifacts/*.tgz
+            release-artifacts/*.bundle
+          retention-days: 90

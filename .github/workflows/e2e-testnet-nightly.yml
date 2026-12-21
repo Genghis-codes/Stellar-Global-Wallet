@@ -58,10 +58,140 @@ jobs:
           npm run build --workspace packages/bindings/globe-wallet
           npm run build --workspace packages/sdk
 
+      # Dedicated accounts per run (#471): generate fresh keypairs and fund
+      # them via Friendbot so consecutive runs never inherit accumulated
+      # trustlines/offers from a previous night. The generated secrets are
+      # written to the GitHub step output (masked) and only live for the
+      # duration of this job.
+      - name: Generate and fund dedicated testnet accounts
+        id: accounts
+        run: |
+          set -euo pipefail
+          node - <<'NODE'
+          const crypto = require('crypto');
+          const { Keypair } = require('@stellar/stellar-sdk');
+
+          const friendbot = 'https://friendbot.stellar.org';
+          const count = 2;
+
+          async function fund(publicKey) {
+            for (let attempt = 1; attempt <= 5; attempt++) {
+              try {
+                const res = await fetch(`${friendbot}?addr=${encodeURIComponent(publicKey)}`);
+                if (res.ok) return;
+                console.log(`Friendbot attempt ${attempt} for ${publicKey} returned ${res.status}`);
+              } catch (err) {
+                console.log(`Friendbot attempt ${attempt} for ${publicKey} failed: ${err.message}`);
+              }
+              await new Promise((r) => setTimeout(r, 2000 * attempt));
+            }
+            throw new Error(`Friendbot funding failed for ${publicKey}`);
+          }
+
+          (async () => {
+            const accounts = [];
+            for (let i = 0; i < count; i++) {
+              const kp = Keypair.random();
+              await fund(kp.publicKey());
+              accounts.push({ publicKey: kp.publicKey(), secret: kp.secret() });
+            }
+            const fs = require('fs');
+            const out = process.env.GITHUB_OUTPUT;
+            fs.appendFileSync(out, `accounts_json=${JSON.stringify(accounts)}\n`);
+            fs.appendFileSync(out, `primary_public=${accounts[0].publicKey}\n`);
+            fs.appendFileSync(out, `primary_secret=${accounts[0].secret}\n`);
+            fs.appendFileSync(out, `secondary_public=${accounts[1].publicKey}\n`);
+            fs.appendFileSync(out, `secondary_secret=${accounts[1].secret}\n`);
+            for (const a of accounts) {
+              console.log(`::add-mask::${a.secret}`);
+            }
+            console.log(`Funded ${accounts.length} dedicated testnet accounts.`);
+          })().catch((err) => {
+            console.error(err);
+            process.exit(1);
+          });
+          NODE
+
       - name: Run testnet e2e suite
         run: npm run test:e2e --workspace backend -- --verbose
         env:
           E2E_TESTNET: "1"
+          E2E_ACCOUNT_PUBLIC: ${{ steps.accounts.outputs.primary_public }}
+          E2E_ACCOUNT_SECRET: ${{ steps.accounts.outputs.primary_secret }}
+          E2E_RECIPIENT_PUBLIC: ${{ steps.accounts.outputs.secondary_public }}
+          E2E_RECIPIENT_SECRET: ${{ steps.accounts.outputs.secondary_secret }}
+
+      # Always clean up the dedicated accounts so the next run starts from a
+      # clean state: remove trustlines and cancel any open offers.
+      - name: Clean up dedicated testnet accounts
+        if: always() && steps.accounts.outputs.accounts_json != ''
+        env:
+          ACCOUNTS_JSON: ${{ steps.accounts.outputs.accounts_json }}
+        run: |
+          set -euo pipefail
+          node - <<'NODE'
+          const { Keypair, Horizon, Asset, TransactionBuilder, Operation, Networks, BASE_FEE } = require('@stellar/stellar-sdk');
+
+          const server = new Horizon.Server('https://horizon-testnet.stellar.org');
+          const accounts = JSON.parse(process.env.ACCOUNTS_JSON || '[]');
+
+          async function cleanup(account) {
+            const kp = Keypair.fromSecret(account.secret);
+            const publicKey = kp.publicKey();
+            try {
+              const accountResp = await server.loadAccount(publicKey);
+
+              // Cancel any open offers.
+              const offers = await server.offers().forSeller(publicKey).limit(200).call();
+              const tx = new TransactionBuilder(accountResp, {
+                fee: BASE_FEE,
+                networkPassphrase: Networks.TESTNET,
+              });
+              let hasOps = false;
+              for (const offer of offers.records) {
+                tx.addOperation(Operation.manageSellOffer({
+                  selling: new Asset(offer.selling.asset_type === 'native' ? 'XLM' : offer.selling.asset_code, offer.selling.asset_issuer),
+                  buying: new Asset(offer.buying.asset_type === 'native' ? 'XLM' : offer.buying.asset_code, offer.buying.asset_issuer),
+                  amount: '0',
+                  price: offer.price,
+                  offerId: offer.id,
+                }));
+                hasOps = true;
+              }
+
+              // Remove trustlines for non-native balances.
+              for (const balance of accountResp.balances) {
+                if (balance.asset_type === 'native') continue;
+                tx.addOperation(Operation.changeTrust({
+                  asset: new Asset(balance.asset_code, balance.asset_issuer),
+                  limit: '0',
+                }));
+                hasOps = true;
+              }
+
+              if (hasOps) {
+                tx.setTimeout(60);
+                const built = tx.build();
+                built.sign(kp);
+                await server.submitTransaction(built);
+                console.log(`Cleaned up ${publicKey}.`);
+              } else {
+                console.log(`Nothing to clean up for ${publicKey}.`);
+              }
+            } catch (err) {
+              console.log(`::warning::Cleanup for ${publicKey} failed: ${err.message}`);
+            }
+          }
+
+          (async () => {
+            for (const account of accounts) {
+              await cleanup(account);
+            }
+          })().catch((err) => {
+            console.error(err);
+            process.exit(1);
+          });
+          NODE
 
       - name: Report failure
         if: failure()

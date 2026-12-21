@@ -4,7 +4,7 @@
 # Deploy: https://render.com/docs/infrastructure-as-code -> "New +" ->
 # "Blueprint", point it at this repo. Render reads this file, provisions
 # everything below, and from then on auto-deploys on every push to `main`
-# (per `autoDeploy: true`), matching #110's "auto-deploy on main".
+# (per `autoDeployTrigger: commit`), matching #110's "auto-deploy on main".
 #
 # After the first deploy, put the resulting URL in backend/README.md where
 # this issue's acceptance criteria asks for it (see the TODO there) — the
@@ -17,6 +17,18 @@
 # in the provider + redeploying (or hot-reloading, see
 # backend/src/secrets/) never requires editing this file. See
 # backend/docs/secrets-rotation.md for the runbook.
+#
+# Health checks, autoscaling & preview environments (#473):
+# - `healthCheckPath: /health` is polled by Render's load balancer; a
+#   failing check removes the instance from rotation instead of routing
+#   traffic to a wedged process.
+# - `autoscaling` scales the web service between `minInstances` and
+#   `maxInstances` based on CPU and memory targets. The free plan does not
+#   support autoscaling, so the service runs on the `starter` plan.
+# - `previewsEnabled: true` (plus `previewsExpireAfterDays`) creates an
+#   ephemeral preview environment per pull request, torn down after the
+#   expiry window so stale previews don't accumulate cost.
+# Validate locally with the Render CLI: `render blueprint validate`.
 databases:
   - name: globewallet-preview-db
     plan: free
@@ -33,7 +45,9 @@ services:
   - type: web
     name: globewallet-api-preview
     runtime: node
-    plan: free
+    # Autoscaling requires a paid plan; `starter` is the smallest that
+    # supports it. See the autoscaling block below.
+    plan: starter
     region: oregon
     # Build from the repo root: the backend is an npm workspace and imports
     # the SDK and contract bindings from packages/, built first.
@@ -41,7 +55,20 @@ services:
     startCommand: node backend/dist/index.js
     autoDeployTrigger: commit
     branch: main
+    # Health check (#473): Render polls this path to decide whether an
+    # instance is healthy enough to receive traffic.
     healthCheckPath: /health
+    # Autoscaling (#473): scale out under load, scale back in when idle.
+    # Targets are percentages of the instance's CPU / memory.
+    autoscaling:
+      minInstances: 1
+      maxInstances: 3
+      targetCPUPercent: 70
+      targetMemoryPercent: 80
+    # Preview environments (#473): one ephemeral environment per pull
+    # request, expired automatically after 7 days.
+    previewsEnabled: true
+    previewsExpireAfterDays: 7
     envVars:
       # Testnet config (#110's "testnet config") — matches backend/.env.example.
       - key: NODE_ENV

@@ -35,3 +35,43 @@ jobs:
       # Verifies registry signatures and provenance for installed packages.
       - name: Verify package signatures
         run: npm audit signatures
+
+      # Validates the release workflow's signing/provenance configuration so
+      # regressions are caught on PRs before a tagged release is cut. Runs
+      # without elevated permissions and never publishes anything.
+      - name: Validate release signing and provenance configuration
+        run: |
+          set -euo pipefail
+          workflow=".github/workflows/release.yml"
+          if [ ! -f "$workflow" ]; then
+            echo "::error::Missing $workflow"
+            exit 1
+          fi
+
+          # Release workflow must request the permissions required for
+          # Sigstore signing (id-token) and SLSA provenance (attestations).
+          for perm in "id-token: write" "attestations: write" "contents: write"; do
+            if ! grep -Eq "^[[:space:]]*${perm}[[:space:]]*$" "$workflow"; then
+              echo "::error::$workflow is missing required permission: $perm"
+              exit 1
+            fi
+          done
+
+          # Release workflow must sign artifacts with Sigstore and emit SLSA
+          # provenance attestations.
+          if ! grep -Eq "sigstore/cosign-installer|cosign sign" "$workflow"; then
+            echo "::error::$workflow does not configure Sigstore signing"
+            exit 1
+          fi
+          if ! grep -Eq "actions/attest-build-provenance|slsa-framework/slsa-github-generator" "$workflow"; then
+            echo "::error::$workflow does not configure SLSA provenance"
+            exit 1
+          fi
+
+          # Release workflow must not be triggered by pull_request events.
+          if grep -Eq "^[[:space:]]*pull_request(_target)?:" "$workflow"; then
+            echo "::error::$workflow must not run on pull_request events"
+            exit 1
+          fi
+
+          echo "Release signing and provenance configuration looks valid."
