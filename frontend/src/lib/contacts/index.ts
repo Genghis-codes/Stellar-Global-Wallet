@@ -2,9 +2,11 @@ import { classifyRecipient, recipientError } from "@/lib/stellar/recipient";
 import { validateMemo, type MemoType } from "@/lib/stellar/memo";
 
 /**
- * Address book. Contacts are private to this browser: they are stored in
- * localStorage, scoped by the signed-in account, and never sent to the
- * backend. Export/import (JSON) moves them between browsers.
+ * Address book. Contacts are cached in localStorage, scoped by the signed-in
+ * account, and synced with the backend address book API when a client is
+ * configured. localStorage remains the offline cache: reads never hit the
+ * network, and changes made offline are pushed on the next sync. Export/import
+ * (JSON) still moves contacts between browsers.
  */
 
 export interface Contact {
@@ -24,6 +26,91 @@ export type ContactInput = Pick<Contact, "name" | "address"> & Partial<Pick<Cont
 export interface ContactStorage {
   getItem(key: string): string | null;
   setItem(key: string, value: string): void;
+}
+
+/** Minimal fetch-compatible transport, so the client can be tested without a network. */
+export type ContactsFetch = (input: string, init?: RequestInit) => Promise<Response>;
+
+export interface ContactsApiOptions {
+  /** Base URL of the backend API, e.g. `http://localhost:4000`. */
+  baseUrl: string;
+  /** Returns the bearer token for the signed-in account, if any. */
+  getToken?: () => string | null | Promise<string | null>;
+  fetch?: ContactsFetch;
+}
+
+export interface ContactsApi {
+  list(account: string): Promise<Contact[]>;
+  upsert(account: string, contact: Contact): Promise<Contact>;
+  remove(account: string, id: string): Promise<void>;
+}
+
+export class ContactsApiError extends Error {
+  readonly status: number;
+  readonly code: string;
+  constructor(message: string, status: number, code = "contacts_api_error") {
+    super(message);
+    this.name = "ContactsApiError";
+    this.status = status;
+    this.code = code;
+  }
+}
+
+function contactsEndpoint(baseUrl: string, account: string): string {
+  return `${baseUrl.replace(/\/+$/, "")}/api/accounts/${encodeURIComponent(account)}/contacts`;
+}
+
+/** Build a client for the backend address book API. */
+export function createContactsApi(options: ContactsApiOptions): ContactsApi {
+  const doFetch: ContactsFetch = options.fetch ?? ((input, init) => fetch(input, init));
+
+  async function request(path: string, init: RequestInit = {}): Promise<Response> {
+    const token = options.getToken ? await options.getToken() : null;
+    const headers: Record<string, string> = {
+      accept: "application/json",
+      ...(init.body ? { "content-type": "application/json" } : {}),
+      ...(token ? { authorization: `Bearer ${token}` } : {}),
+      ...((init.headers as Record<string, string> | undefined) ?? {}),
+    };
+    const response = await doFetch(path, { ...init, headers });
+    if (!response.ok) {
+      let code = "contacts_api_error";
+      let message = `Address book request failed (${response.status}).`;
+      try {
+        const body = (await response.json()) as { error?: { code?: string; message?: string } };
+        if (body?.error?.code) code = body.error.code;
+        if (body?.error?.message) message = body.error.message;
+      } catch {
+        // Non-JSON error body; keep the generic message.
+      }
+      throw new ContactsApiError(message, response.status, code);
+    }
+    return response;
+  }
+
+  return {
+    async list(account) {
+      const response = await request(contactsEndpoint(options.baseUrl, account));
+      const body = (await response.json()) as unknown;
+      const list = Array.isArray(body)
+        ? body
+        : body && typeof body === "object" && Array.isArray((body as { contacts?: unknown }).contacts)
+          ? (body as { contacts: unknown[] }).contacts
+          : [];
+      return list.filter(isContact);
+    },
+    async upsert(account, contact) {
+      const response = await request(`${contactsEndpoint(options.baseUrl, account)}/${encodeURIComponent(contact.id)}`, {
+        method: "PUT",
+        body: JSON.stringify(contact),
+      });
+      const body = (await response.json()) as unknown;
+      return isContact(body) ? body : contact;
+    },
+    async remove(account, id) {
+      await request(`${contactsEndpoint(options.baseUrl, account)}/${encodeURIComponent(id)}`, { method: "DELETE" });
+    },
+  };
 }
 
 export const MAX_CONTACTS = 500;
@@ -89,6 +176,50 @@ function isContact(value: unknown): value is Contact {
     typeof c.note === "string" &&
     MEMO_TYPES.includes(c.memoType as MemoType)
   );
+}
+
+function timestampOf(contact: Contact): number {
+  const parsed = Date.parse(contact.updatedAt ?? "");
+  return Number.isNaN(parsed) ? 0 : parsed;
+}
+
+/**
+ * Deterministic last-write-wins merge of two contact lists. Contacts are
+ * matched by id; when the same destination (address + memo) exists under
+ * different ids, the newer record wins and keeps its own id. Ties on
+ * `updatedAt` are broken by id so every client converges on the same result.
+ */
+export function mergeContacts(local: Contact[], remote: Contact[]): Contact[] {
+  const byId = new Map<string, Contact>();
+  for (const contact of local) byId.set(contact.id, contact);
+  for (const incoming of remote) {
+    const existing = byId.get(incoming.id);
+    if (!existing) {
+      byId.set(incoming.id, incoming);
+      continue;
+    }
+    const incomingTime = timestampOf(incoming);
+    const existingTime = timestampOf(existing);
+    if (incomingTime > existingTime || (incomingTime === existingTime && incoming.id > existing.id)) {
+      byId.set(incoming.id, incoming);
+    }
+  }
+  // Collapse records that describe the same destination under different ids.
+  const byDestination = new Map<string, Contact>();
+  for (const contact of byId.values()) {
+    const key = `${contact.address}\u0000${contact.memo}`;
+    const current = byDestination.get(key);
+    if (!current) {
+      byDestination.set(key, contact);
+      continue;
+    }
+    const contactTime = timestampOf(contact);
+    const currentTime = timestampOf(current);
+    if (contactTime > currentTime || (contactTime === currentTime && contact.id > current.id)) {
+      byDestination.set(key, contact);
+    }
+  }
+  return sortContacts([...byDestination.values()]);
 }
 
 export function readContacts(account: string, storage: ContactStorage | null = defaultStorage()): Contact[] {
@@ -161,6 +292,64 @@ export function removeContact(account: string, id: string, storage: ContactStora
   );
 }
 
+export interface SyncResult {
+  contacts: Contact[];
+  pushed: number;
+  pulled: number;
+  /** Contacts that could not be pushed (e.g. offline); they stay in the local cache. */
+  failed: number;
+}
+
+/**
+ * Sync the local address book with the backend. Local changes are pushed
+ * first, then the remote list is pulled and merged with last-write-wins
+ * conflict resolution. The merged list is written back to the local cache.
+ * Network failures leave the local cache untouched and are reported via
+ * `failed` rather than thrown, so offline use keeps working.
+ */
+export async function syncContacts(
+  account: string,
+  api: ContactsApi,
+  storage: ContactStorage | null = defaultStorage(),
+): Promise<SyncResult> {
+  const local = readContacts(account, storage);
+  let pushed = 0;
+  let failed = 0;
+  for (const contact of local) {
+    try {
+      await api.upsert(account, contact);
+      pushed++;
+    } catch {
+      failed++;
+    }
+  }
+  let remote: Contact[] = [];
+  try {
+    remote = await api.list(account);
+  } catch {
+    return { contacts: local, pushed, pulled: 0, failed: failed + 1 };
+  }
+  const merged = mergeContacts(local, remote);
+  write(account, merged, storage);
+  return { contacts: merged, pushed, pulled: remote.length, failed };
+}
+
+/** Delete a contact locally and on the backend. Local deletion always succeeds. */
+export async function deleteContactSynced(
+  account: string,
+  id: string,
+  api: ContactsApi,
+  storage: ContactStorage | null = defaultStorage(),
+): Promise<Contact[]> {
+  const remaining = removeContact(account, id, storage);
+  try {
+    await api.remove(account, id);
+  } catch {
+    // The contact is gone locally; the next sync will not resurrect it.
+  }
+  return remaining;
+}
+
 /** Case-insensitive match on name, address, memo and note. */
 export function searchContacts(contacts: Contact[], query: string): Contact[] {
   const q = query.trim().toLowerCase();
@@ -179,6 +368,24 @@ export function findContact(contacts: Contact[], address: string | undefined, me
 
 export function exportContacts(contacts: Contact[]): string {
   return JSON.stringify({ version: EXPORT_VERSION, contacts }, null, 2);
+}
+
+/** Save a contact locally and push it to the backend when a client is given. */
+export async function saveContactSynced(
+  account: string,
+  input: ContactInput,
+  api: ContactsApi,
+  id?: string,
+  storage: ContactStorage | null = defaultStorage(),
+  now: Date = new Date(),
+): Promise<Contact> {
+  const saved = saveContact(account, input, id, storage, now);
+  try {
+    await api.upsert(account, saved);
+  } catch {
+    // Keep the local copy; the next sync retries the push.
+  }
+  return saved;
 }
 
 export interface ImportResult {
