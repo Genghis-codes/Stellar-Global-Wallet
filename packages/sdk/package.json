@@ -53,7 +53,7 @@
   "devDependencies": {
     "size-limit": "^11.1.6",
     "@size-limit/file": "^11.1.6",
-    "tsx": "^4.7.1",
+    "tsx": "^4.23.16",
     "typescript": "^7.0.2"
   }
 }

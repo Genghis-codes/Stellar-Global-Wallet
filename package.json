@@ -16,7 +16,7 @@
     "validate:fixtures": "node packages/fixtures/validate-fixtures.mjs"
   },
   "devDependencies": {
-    "@changesets/cli": "^3.1.0"
+    "@changesets/cli": "^3.2.0"
   },
   "engines": {
     "node": ">=20.19"

@@ -9,7 +9,7 @@
     "test": "node --test --import tsx tests/format.test.ts"
   },
   "devDependencies": {
-    "tsx": "^4.7.1",
+    "tsx": "^4.23.16",
     "typescript": "^7.0.2"
   }
 }
