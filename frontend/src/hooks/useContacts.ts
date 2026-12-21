@@ -120,9 +120,15 @@ export function useContacts() {
   // Sync on mount and whenever the signed-in account changes.
   useEffect(() => {
     if (!account) return;
-    // Defer so the "syncing" state update happens outside the effect body.
-    const timer = setTimeout(() => void runSync(account), 0);
-    return () => clearTimeout(timer);
+    // Defer to a microtask so the "syncing" state update happens outside the
+    // effect body (react-hooks/set-state-in-effect).
+    let cancelled = false;
+    void Promise.resolve().then(() => {
+      if (!cancelled) void runSync(account);
+    });
+    return () => {
+      cancelled = true;
+    };
   }, [account, runSync]);
 
   const save = useCallback(

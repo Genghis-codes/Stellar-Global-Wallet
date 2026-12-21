@@ -1,6 +1,6 @@
 import { SECONDS_PER_LEDGER, formatDuration, ledgersToMs, msUntil } from "@/lib/countdown";
 import type { RecoveryState } from "@/lib/api/endpoints/contract";
-import type { RecoveryConfigView, RecoveryConfigInput } from "@globe-wallet/types";
+import type { RecoveryConfig as RecoveryConfigView } from "@/lib/api/endpoints/contract";
 
 /**
  * Social-recovery lifecycle of the globe-wallet contract, turned into a
@@ -84,7 +84,6 @@ export interface TimelineStep {
 
 /** Build timeline steps from recovery state. */
 export function recoveryTimeline(state: RecoveryState, now: number = Date.now()): TimelineStep[] {
-  const kind = getRecoveryStateKind(state);
   const proposal = state.proposal;
   const threshold = proposal?.threshold ?? state.config?.threshold ?? null;
   const delay = state.config?.delayInLedgers ?? null;

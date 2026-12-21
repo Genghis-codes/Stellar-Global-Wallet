@@ -1,5 +1,5 @@
 import { describe, it, expect } from "vitest";
-import { getRecoveryStateKind, recoveryTimeline, recoveryPermissions, parseRecoveryConfig, type RecoveryStateKind, type RecoveryConfigInput } from "./recovery";
+import { getRecoveryStateKind, recoveryTimeline, recoveryPermissions, parseRecoveryConfig, stateLabel, type RecoveryConfigInput } from "./recovery";
 import type { RecoveryState, RecoveryProposal } from "../api/endpoints/contract";
 
 // Test fixtures
@@ -185,9 +185,9 @@ describe("recoveryTimeline", () => {
       detail: "A guardian proposes a new admin key.",
       status: "current",
     });
-    expect(timeline[1].id).toBe("approvals");
-    expect(timeline[2].id).toBe("timelock");
-    expect(timeline[3].id).toBe("executable");
+    expect(timeline[1]!.id).toBe("approvals");
+    expect(timeline[2]!.id).toBe("timelock");
+    expect(timeline[3]!.id).toBe("executable");
   });
 
   it("returns correct timeline when proposal is initiated but no approvals", () => {
@@ -197,14 +197,14 @@ describe("recoveryTimeline", () => {
     };
     const timeline = recoveryTimeline(state);
 
-    expect(timeline[0].id).toBe("initiated");
-    expect(timeline[0].status).toBe("done");
-    expect(timeline[1].id).toBe("approvals");
-    expect(timeline[1].status).toBe("current");
-    expect(timeline[2].id).toBe("timelock");
-    expect(timeline[2].status).toBe("upcoming");
-    expect(timeline[3].id).toBe("executable");
-    expect(timeline[3].status).toBe("upcoming");
+    expect(timeline[0]!.id).toBe("initiated");
+    expect(timeline[0]!.status).toBe("done");
+    expect(timeline[1]!.id).toBe("approvals");
+    expect(timeline[1]!.status).toBe("current");
+    expect(timeline[2]!.id).toBe("timelock");
+    expect(timeline[2]!.status).toBe("upcoming");
+    expect(timeline[3]!.id).toBe("executable");
+    expect(timeline[3]!.status).toBe("upcoming");
   });
 
   it("returns correct timeline when proposal has some approvals", () => {
@@ -214,8 +214,8 @@ describe("recoveryTimeline", () => {
     };
     const timeline = recoveryTimeline(state);
 
-    expect(timeline[1].status).toBe("current");
-    expect(timeline[1].detail).toContain("1 of 2 approvals");
+    expect(timeline[1]!.status).toBe("current");
+    expect(timeline[1]!.detail).toContain("1 of 2 approvals");
   });
 
   it("returns correct timeline when quorum is reached", () => {
@@ -225,12 +225,12 @@ describe("recoveryTimeline", () => {
     };
     const timeline = recoveryTimeline(state, 1703000000000);
 
-    expect(timeline[0].status).toBe("done");
-    expect(timeline[1].status).toBe("done");
-    expect(timeline[2].id).toBe("timelock");
-    expect(timeline[2].status).toBe("current");
-    expect(timeline[3].id).toBe("executable");
-    expect(timeline[3].status).toBe("upcoming");
+    expect(timeline[0]!.status).toBe("done");
+    expect(timeline[1]!.status).toBe("done");
+    expect(timeline[2]!.id).toBe("timelock");
+    expect(timeline[2]!.status).toBe("current");
+    expect(timeline[3]!.id).toBe("executable");
+    expect(timeline[3]!.status).toBe("upcoming");
   });
 
   it("returns correct timeline when proposal is executable", () => {
@@ -240,10 +240,10 @@ describe("recoveryTimeline", () => {
     };
     const timeline = recoveryTimeline(state);
 
-    expect(timeline[2].status).toBe("done");
-    expect(timeline[3].id).toBe("executable");
-    expect(timeline[3].status).toBe("current");
-    expect(timeline[3].detail).toBe("Ready: anyone can execute the recovery now.");
+    expect(timeline[2]!.status).toBe("done");
+    expect(timeline[3]!.id).toBe("executable");
+    expect(timeline[3]!.status).toBe("current");
+    expect(timeline[3]!.detail).toBe("Ready: anyone can execute the recovery now.");
   });
 });
 
@@ -311,11 +311,16 @@ describe("recoveryPermissions", () => {
   });
 
   it("allows admin to cancel before timelock window closes", () => {
+    // 2 of 4 guardians: quorum reached but no two-thirds supermajority.
+    // Cancel window closes at readyAtLedger - delay / 2 = 200 - 50 = 150.
     const state: RecoveryState = {
       ...BASE_STATE,
+      guardians: ["G1", "G2", "G3", "G4"],
+      guardianCount: 4,
+      config: { threshold: 2, delayInLedgers: 100 },
       proposal: {
         ...QUORUM_REACHED_PROPOSAL,
-        latestLedger: 150,
+        latestLedger: 120,
         readyAtLedger: 200,
       },
     };
