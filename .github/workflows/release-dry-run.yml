@@ -1,0 +1,40 @@
+name: Release dry-run
+
+# Builds and packs the publishable packages on every pull request so a broken
+# release config fails the PR instead of failing silently on merge. No tags,
+# no npm writes and no publish credentials: the real release lives in
+# release.yml, which only runs on push to main.
+
+on:
+  pull_request:
+    branches: [main]
+
+permissions:
+  contents: read
+
+jobs:
+  dry-run:
+    runs-on: ubuntu-latest
+    steps:
+      - name: Check out repository
+        uses: actions/checkout@v7
+        with:
+          fetch-depth: 0
+
+      - name: Set up Node.js
+        uses: actions/setup-node@v7
+        with:
+          node-version: 22
+          cache: npm
+
+      - name: Install workspace dependencies
+        run: npm ci
+
+      - name: Build publishable packages
+        run: npm run build:packages
+
+      - name: Pending changesets
+        run: npx changeset status --verbose || true
+
+      - name: Pack publishable packages (dry-run)
+        run: npm pack --dry-run --workspace packages/bindings/globe-wallet --workspace packages/sdk
