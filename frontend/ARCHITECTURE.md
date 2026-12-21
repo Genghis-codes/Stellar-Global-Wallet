@@ -132,7 +132,9 @@ Public pages (no session) go directly under `src/app/`, outside `(app)`.
   (AuthProvider shows a toast) and throws `SESSION_EXPIRED`.
 - CSRF: on POST/PUT/PATCH/DELETE the client sends `X-CSRF-Token` from the
   `gw_csrf` cookie or the token remembered from `GET /auth/csrf`
-  (`client.ensureCsrfToken()`).
+  (`client.ensureCsrfToken()`). `lib/api/csrf.test.ts` covers the client
+  interceptor and asserts every mutating endpoint across all API modules sends
+  the header with `credentials: "include"`.
 - Tokens live in `sessionStorage` (`tokenStore`), so a session ends with the tab.
 - The app-wide instances are in `lib/api/index.ts`: `apiClient`, `tokenStore`, `api`.
 
@@ -174,7 +176,10 @@ Public pages (no session) go directly under `src/app/`, outside `(app)`.
   `[domain, scope?, ...params]`. Account data is scoped by account id, so
   `invalidateQueries({ queryKey: queryKeys.account.all(id) })` refreshes
   everything for that account after a transaction. Add a domain there when
-  you add an API module.
+  you add an API module. `mutationInvalidations`, `getInvalidationKeys()` and
+  `invalidateMutationQueries()` in `lib/query/keys.ts` map every mutating
+  operation to the query keys it invalidates (read-only POST builders map to
+  `[]`).
 - Wrap queries in hooks in `src/hooks/` (`useAccountReserves`,
   `useFeatureFlags`, ...): `queryFn: ({ signal }) => api.x.y(arg, signal)`,
   and `enabled: Boolean(arg)` when an argument may be missing.
@@ -232,6 +237,11 @@ contract), `validateMemo` (text ≤ 28 UTF-8 bytes, uint64 id, 32-byte hash),
 `maxSendable` / `amountError` (reserve- and fee-aware), fee bumps
 (`buildFeeBump`, `needsFeeBump`) and path-payment route helpers (`bestPath`,
 `pathAssetIds`, `exchangeRate`).
+QR & SEP-7 helpers (`lib/qr/scan.ts`): `parseScan` (for send-flow QR scans),
+`parseSep7Uri` (strict `web+stellar:pay?...` and `web+stellar:tx?...` parsing),
+`buildSep7SignaturePayload`, `verifySep7Signature`,
+`extractUriRequestSigningKey`, and `verifySep7OriginDomain` (HTTPS-only
+`stellar.toml` lookup with `redirect: "error"`).
 
 ### Testing
 
