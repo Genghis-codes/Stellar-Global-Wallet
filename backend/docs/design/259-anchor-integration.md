@@ -14,6 +14,7 @@ standard SEPs:
 - **SEP-10**: the wallet proves control of a Stellar account and receives an anchor JWT.
 - **SEP-24**: interactive (anchor-hosted web UI) deposit and withdraw. **This is the acceptance criterion.**
 - **SEP-6**: programmatic (non-interactive) deposit and withdraw. It shares discovery, auth and status tracking, so the design covers it, but it ships after SEP-24.
+- **SEP-38** (anchor RFQ API): indicative prices (`GET /price`) and **firm quotes** (`POST /quote`, `GET /quote/:id`) with an anchor-set expiry. Firm quotes are what let a user see the exact fiat/asset amount before starting a deposit or withdrawal. Designed in the SEP-38 section below; ships after SEP-24 (stage 8).
 
 ## Key decision: who signs the SEP-10 challenge?
 
@@ -37,7 +38,8 @@ services/anchors/
   toml.ts                  SEP-1 fetch + parse + cache (#257 cache, ttl 1h, stale 24h)
   sep10.ts                 challenge fetch, verification, token exchange
   sep24.ts                 /info, /transactions/deposit|withdraw/interactive, /transaction(s)
-  sep6.ts                  (stage 5)
+  sep6.ts                  (stage 6)
+  sep38.ts                 indicative prices, firm quotes, quote expiry and single-use consumption (stage 8)
   transfers.ts             persistence + status state machine
   poller.ts                background status refresh
   httpClient.ts            outbound fetch with timeouts, size limits, no redirects off-domain
@@ -54,6 +56,10 @@ services/anchors/
 | POST | `/:domain/sep24/withdraw` | same shape |
 | GET | `/transfers/:transferId` | Current status, amounts and fees, plus the withdraw payment instructions when `pending_user_transfer_start` |
 | GET | `/transfers?account=G…&status=…&cursor=…` | List transfers |
+| GET | `/:domain/sep38/price?sellAsset=…&buyAsset=…&sellAmount=…` | Indicative price (SEP-38 `GET /price`). Not a commitment. |
+| POST | `/:domain/sep38/quote` | `{ account, sellAsset, buyAsset, sellAmount \| buyAmount, context }` → firm quote `{ quoteId, expiresAt, price, sellAmount, buyAmount, fee }`. `context` is `sep24` or `sep6`. |
+| GET | `/:domain/sep38/quote/:quoteId?account=G…` | Quote as stored locally (no anchor call). Returns `expired` once past `expiresAt`. |
+| POST | `/:domain/sep24/deposit` and `/withdraw` (added in stage 8) | Optional `quoteId` in the body. Validated before the anchor is called (see SEP-38). |
 
 Notes:
 
@@ -119,6 +125,84 @@ CREATE INDEX IF NOT EXISTS anchor_transfers_account_idx ON anchor_transfers (acc
 CREATE INDEX IF NOT EXISTS anchor_transfers_poll_idx    ON anchor_transfers (next_poll_at) WHERE next_poll_at IS NOT NULL;
 ```
 
+### SEP-38 quotes
+
+**Why a firm quote needs its own rules.** A firm quote is a price the anchor
+commits to until `expiresAt`. Two things can go wrong: we use it after it
+expired (the user gets a price nobody honours), or we use it twice or for
+another account (the user gets a price meant for someone else's transfer).
+So the backend enforces expiry and single use itself, and does not rely on
+the anchor to reject a stale `quote_id`.
+
+**Flow.**
+
+1. `GET /price` (indicative, no auth needed from the anchor; the wallet route is still behind `jwtAuth`) to show an estimate.
+2. `POST /quote` with the account's stored anchor token (from stage 3). The backend calls the anchor's `POST /quote` with `Authorization: Bearer <anchor JWT>`, validates the response with zod, and stores it.
+3. The client starts the SEP-24 deposit or withdraw with `quoteId`. The backend checks the quote (below), then passes `quote_id` to the anchor's `/transactions/deposit|withdraw/interactive`.
+
+**Checks on every quote the backend accepts from the anchor:**
+
+- `expires_at` is in the future and no more than `ANCHOR_QUOTE_MAX_TTL_SECONDS` (default 600) ahead. A longer TTL is rejected, so a malicious anchor cannot pin a price for days.
+- `sell_asset` and `buy_asset` match the request exactly (same codes and issuers). A mismatch is a hard reject.
+- `sell_amount` / `buy_amount` / `price` / `fee.total` are decimal strings that match the request. They are never parsed to float.
+- **Deviation bound:** `price` must be within `ANCHOR_QUOTE_MAX_DEVIATION_BPS` (starting value 500, my estimate, to be tuned on testnet) of the indicative `GET /price` taken in the same request. A larger gap is rejected as `ANCHOR_QUOTE_REJECTED`. This is the main protection against a quote that is a worse price than the user was shown.
+
+**Expiry and single use.**
+
+- A quote is usable only while `now() < expires_at - ANCHOR_QUOTE_SAFETY_MARGIN_SECONDS` (default 5). The margin covers clock skew between us and the anchor. Past that point the backend rejects it locally with 409 `ANCHOR_QUOTE_EXPIRED` and does not call the anchor.
+- Consumption is atomic: `UPDATE anchor_quotes SET consumed_at = now(), transfer_id = $2 WHERE id = $1 AND consumed_at IS NULL AND expires_at > now() + margin RETURNING …`. Zero rows → 409 `ANCHOR_QUOTE_USED` or `ANCHOR_QUOTE_EXPIRED`, depending on a second read. Two concurrent creates with the same `quoteId` cannot both succeed.
+- Quotes are bound to `(home_domain, account)`. Using another account's quote id returns 404 `ANCHOR_QUOTE_NOT_FOUND`, not 403, so the response does not reveal that the id exists.
+- If the anchor-side deposit or withdraw fails after consumption, the quote stays consumed. Re-quoting is cheaper than a double-spend risk, and the user retries with a new quote.
+
+**Threat additions.**
+
+| Threat | Mitigation |
+|---|---|
+| Anchor returns a quote far worse than the indicative price (price manipulation) | Deviation bound against `GET /price` in the same request; reject above the bound. |
+| Anchor sets a long expiry so a price stays open | `ANCHOR_QUOTE_MAX_TTL_SECONDS` cap. |
+| Quote reuse (double-spend of a locked price) or cross-account use | Atomic single-use consume; `(home_domain, account)` binding. |
+| Quote id guessing | Quote ids are the anchor's values, which we treat as opaque. Access always also requires the account and a stored token, so a guessed id is not enough. |
+| Client sends a quote for different assets or amounts than the transfer | Backend compares the quote's assets to the SEP-24 request's `assetCode` and the amount; mismatch → 422 `ANCHOR_QUOTE_MISMATCH`. |
+
+**Data model.**
+
+```sql
+CREATE TABLE IF NOT EXISTS anchor_quotes (
+  id              text        PRIMARY KEY,         -- anchor's quote id, opaque
+  home_domain     text        NOT NULL,
+  account         text        NOT NULL,            -- G… address
+  context         text        NOT NULL CHECK (context IN ('sep24','sep6')),
+  sell_asset      text        NOT NULL,
+  buy_asset       text        NOT NULL,
+  sell_amount     text        NOT NULL,            -- decimal strings
+  buy_amount      text        NOT NULL,
+  price           text        NOT NULL,
+  fee_total       text        NOT NULL,
+  expires_at      timestamptz NOT NULL,
+  consumed_at     timestamptz,
+  transfer_id     uuid        REFERENCES anchor_transfers (id),
+  created_at      timestamptz NOT NULL DEFAULT now(),
+  PRIMARY KEY (home_domain, id)
+);
+CREATE INDEX IF NOT EXISTS anchor_quotes_account_idx ON anchor_quotes (home_domain, account, expires_at);
+```
+
+**Failure modes.**
+
+| Failure | Behaviour |
+|---|---|
+| Anchor has no SEP-38 (`/info` missing or no `QUOTE_SERVER` in the TOML) | 422 `ANCHOR_QUOTES_UNSUPPORTED`. Deposit and withdraw without a quote still work. |
+| Anchor timeout or 5xx on `POST /quote` | 503 `ANCHOR_UNAVAILABLE`, `retryable: true`. |
+| Anchor 4xx on `POST /quote` (e.g. unsupported pair, amount out of range) | 422 `ANCHOR_QUOTE_REJECTED`, with the anchor's `error` text if it is a length-capped string. |
+| Quote response fails zod validation or a check above | Count it as a rejected quote, never store it, return 502 `ANCHOR_QUOTE_REJECTED`. |
+| Anchor JWT expired while quoting | 401 `ANCHOR_AUTH_REQUIRED` (same as stage 3). |
+| Quote expires between creating the quote and starting the transfer | 409 `ANCHOR_QUOTE_EXPIRED`. The client requests a new quote. |
+
+**Test plan (SEP-38).**
+
+- Unit: TTL cap, expiry margin boundary (one second either side), asset and amount mismatch, deviation bound at the limit and one unit over, zod rejection of malformed bodies, consume race (two concurrent consumes, exactly one wins).
+- Integration (fake anchor): quote happy path, quote used in a SEP-24 deposit, expired quote, reused quote, cross-account quote id, anchor 4xx and 5xx on `POST /quote`.
+
 ### Status state machine
 
 Status values are SEP-24's own (`incomplete`, `pending_user_transfer_start`,
@@ -163,6 +247,9 @@ ANCHOR_ALLOWLIST=testanchor.stellar.org            # comma-separated home domain
 ANCHOR_ALLOWLIST_EXTRA_HOSTS=testanchor.stellar.org:demo-wallet.stellar.org   # optional, permitted interactive URL hosts
 ANCHOR_TOKEN_KEY=<32-byte base64>                  # required when the allowlist is non-empty
 ANCHOR_POLL_ENABLED=true
+ANCHOR_QUOTE_MAX_DEVIATION_BPS=500                # SEP-38: max gap between firm price and indicative price
+ANCHOR_QUOTE_MAX_TTL_SECONDS=600                  # SEP-38: reject quotes that expire further ahead than this
+ANCHOR_QUOTE_SAFETY_MARGIN_SECONDS=5              # SEP-38: stop using a quote this long before expiry
 ```
 
 `.env.example` defaults to the SDF test anchor (`testanchor.stellar.org`) on
@@ -196,13 +283,14 @@ test anchor.
 5. **Status tracking:** poller, Horizon cross-check, notifications, audit log.
 6. **SEP-6:** non-interactive deposit and withdraw on the same tables (`protocol = 'sep6'`), KYC via SEP-12 deferred.
 7. **Docs and SDK polish:** integrator guide in `docs/anchors.md`, SDK helpers.
+8. **SEP-38 firm quotes:** `sep38.ts`, `anchor_quotes` table, `GET /price`, `POST /quote`, `GET /quote/:id`, and the optional `quoteId` check on SEP-24 create. Depends on stage 3 (anchor token) and stage 4 (SEP-24 create route). Ships after stage 7, so it can land after SEP-6 or in parallel with it.
 
 Each PR updates the OpenAPI spec and `packages/sdk` for the routes it adds.
 
 ## Out of scope / deferred
 
 - SEP-12 KYC (needed for most production SEP-6 anchors).
-- SEP-38 quotes / cross-asset deposits.
+- Multi-hop cross-asset conversion (SEP-38 path quotes). Single firm quotes for one asset pair are in scope (stage 8).
 - SEP-24 `on_change_callback` webhooks.
 - Muxed-account (M…) and memo-based shared-account SEP-10.
 - Any UI. The interactive flow runs in the anchor's own web page, and the wallet UI is built separately from the design.
