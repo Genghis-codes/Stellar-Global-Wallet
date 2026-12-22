@@ -48,5 +48,7 @@
   "GuardianChangePending": 1047,
   "NoPendingGuardianChange": 1048,
   "GuardianChangeNotReady": 1049,
-  "RecoveryCancelNotAllowed": 1050
+  "RecoveryCancelNotAllowed": 1050,
+  "BatchEmpty": 1054,
+  "BatchTooLarge": 1055
 }

@@ -126,6 +126,9 @@ the flag at `GET /api/v1/contract/status` (`sendsPaused`).
   counts what was already spent.
 - `record_spend` is called from any payment path; rejects with `SpendLimitExceeded` if
   the total spent in the last 24 h would exceed the limit.
+- `send_batch(user, token_id, transfers)` is all-or-nothing and charged as one
+  spend of its total. It takes at most `MAX_BATCH_SIZE` recipients, and any failed
+  transfer reverts the whole batch.
 - `get_spend_allowance` reports `spent`, `remaining` and `next_refill_at`.
 - `migrate_user_assets` trims only the display list; limits of trimmed assets stay.
 - Spend limits are enforced **within globe-wallet only**. Transfers routed

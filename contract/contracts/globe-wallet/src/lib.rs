@@ -267,6 +267,14 @@ pub struct SendExecutedEvent {
     pub amount: i128,
 }
 
+/// One recipient of a [`GlobeWallet::send_batch`] call (issue #483).
+#[contracttype]
+#[derive(Clone, Debug, PartialEq)]
+pub struct BatchTransfer {
+    pub to: Address,
+    pub amount: i128,
+}
+
 /// Current storage layout version (issue #184). See
 /// `docs/design/storage-layout.md`.
 pub const STORAGE_LAYOUT_VERSION: u32 = 2;
@@ -593,6 +601,10 @@ pub enum WalletError {
     /// A grant for this (role, account) is already queued, or the account
     /// already holds the role (issue #377).
     RoleGrantAlreadyPending = 1053,
+    /// `send_batch` was called with an empty `transfers` vector.
+    BatchEmpty = 1054,
+    /// `send_batch`'s `transfers` exceeds [`GlobeWallet::MAX_BATCH_SIZE`].
+    BatchTooLarge = 1055,
 }
 
 // ── Contract ──────────────────────────────────────────────────────────────────
@@ -2110,16 +2122,32 @@ impl GlobeWallet {
         if amount <= 0 {
             return Err(WalletError::InvalidSpendLimit);
         }
+        Self::record_spend_unchecked(&env, &user, &token_id, amount).map(|_| ())
+    }
+
+    /// The limit check and window update behind [`Self::record_spend`],
+    /// [`Self::send`] and [`Self::send_batch`], without authorization.
+    ///
+    /// Callers must have called `user.require_auth()` (once per frame) and
+    /// validated `amount > 0`. Returns the new window total. There is no
+    /// external call between reading and writing `SpendWindow`, so the
+    /// reentrancy proof in `docs/record-spend-reentrancy.md` still holds.
+    fn record_spend_unchecked(
+        env: &Env,
+        user: &Address,
+        token_id: &Address,
+        amount: i128,
+    ) -> Result<i128, WalletError> {
         // A real spend is real wallet activity regardless of whether a
         // limit happens to be configured for this asset (see
         // `bump_instance_ttl`'s doc comment).
-        Self::bump_instance_ttl(&env);
-        Self::promote_matured_spend_limit(&env, &user, &token_id);
-        let limit = Self::effective_limit(&env, &user, &token_id)?;
+        Self::bump_instance_ttl(env);
+        Self::promote_matured_spend_limit(env, user, token_id);
+        let limit = Self::effective_limit(env, user, token_id)?;
         // Always record, limit or not (issue #179): a limit switched on
         // later must see spends made while the token was unlimited.
         let now = env.ledger().timestamp();
-        let mut window = Self::load_spend_window(&env, &user, &token_id, now);
+        let mut window = Self::load_spend_window(env, user, token_id, now);
         let spent = Self::window_total(&window);
         let new_spent = match spent.checked_add(amount) {
             Some(v) => v,
@@ -2145,8 +2173,12 @@ impl GlobeWallet {
         if env.storage().persistent().has(&legacy_key) {
             env.storage().persistent().remove(&legacy_key);
         }
-        emit_event(&env, "spend_recorded", (user, token_id, amount, new_spent, limit));
-        Ok(())
+        emit_event(
+            env,
+            "spend_recorded",
+            (user.clone(), token_id.clone(), amount, new_spent, limit),
+        );
+        Ok(new_spent)
     }
 
     // ── Wiring: globe-wallet <-> token-wrapper ───────────────────────────────────
@@ -2683,6 +2715,121 @@ impl GlobeWallet {
             // the record_spend write above) reverts.
             Ok(Err(_)) | Err(_) => Err(WalletError::TokenTransferFailed),
         }
+    }
+
+    /// Maximum recipients in one [`Self::send_batch`] call. Provisional:
+    /// set from budget measurement (see `docs/design/batched-send.md`,
+    /// "Resource limits") before mainnet use.
+    pub const MAX_BATCH_SIZE: u32 = 20;
+
+    /// Send `token_id` to every recipient in `transfers`, all-or-nothing
+    /// (issue #483, design: `docs/design/batched-send.md`).
+    ///
+    /// Behaves like one [`Self::send`] per entry, except that `user` is
+    /// authorized once, the spend limit is charged once for the batch total,
+    /// and any failure reverts the whole call.
+    ///
+    /// Events, in order: one `spend_recorded` for the total, one
+    /// `send_executed` per transfer, then `batch_executed`.
+    ///
+    /// # Errors
+    /// * [`WalletError::SendsPaused`] / [`WalletError::ContractPaused`]
+    /// * [`WalletError::TokenNotAllowed`]
+    /// * [`WalletError::BatchEmpty`] — `transfers` is empty.
+    /// * [`WalletError::BatchTooLarge`] — more than [`Self::MAX_BATCH_SIZE`].
+    /// * [`WalletError::InvalidSpendLimit`] — any `amount` is not positive.
+    /// * [`WalletError::SpendOverflow`] — the batch total overflows `i128`,
+    ///   or a limited token's window would overflow.
+    /// * [`WalletError::SpendLimitExceeded`] — the total does not fit in the
+    ///   remaining 24 h limit.
+    /// * [`WalletError::TokenWrapperNotSet`]
+    /// * [`WalletError::TokenTransferFailed`] — any transfer failed, e.g. the
+    ///   allowance does not cover the whole batch.
+    pub fn send_batch(
+        env: Env,
+        user: Address,
+        token_id: Address,
+        transfers: Vec<BatchTransfer>,
+    ) -> Result<(), WalletError> {
+        // 0 & 1. Same pause and allowlist checks, in the same order, as `send`.
+        if Self::is_send_paused(env.clone()) {
+            return Err(WalletError::SendsPaused);
+        }
+        if Self::is_paused(env.clone()) {
+            return Err(WalletError::ContractPaused);
+        }
+        if !Self::is_token_allowed(env.clone(), token_id.clone()) {
+            return Err(WalletError::TokenNotAllowed);
+        }
+
+        // 2. Validate the whole batch before any state change or auth.
+        let count = transfers.len();
+        if count == 0 {
+            return Err(WalletError::BatchEmpty);
+        }
+        if count > Self::MAX_BATCH_SIZE {
+            return Err(WalletError::BatchTooLarge);
+        }
+        let mut total: i128 = 0;
+        for transfer in transfers.iter() {
+            if transfer.amount <= 0 {
+                return Err(WalletError::InvalidSpendLimit);
+            }
+            total = total
+                .checked_add(transfer.amount)
+                .ok_or(WalletError::SpendOverflow)?;
+        }
+
+        // 3. Authorize `user` once. `record_spend_unchecked` does not
+        //    authorize, so this is the only `require_auth` in this frame.
+        user.require_auth();
+
+        // 4. Effects: one window update for the whole batch total. If a
+        //    transfer below fails, this write is reverted with it.
+        Self::record_spend_unchecked(&env, &user, &token_id, total)?;
+
+        let wrapper_id: Address = env
+            .storage()
+            .instance()
+            .get(&DataKey::TokenWrapperId)
+            .ok_or(WalletError::TokenWrapperNotSet)?;
+        let wrapper_client = TokenWrapperClient::new(&env, &wrapper_id);
+
+        // 5. Interactions: one token-wrapper transfer per recipient, in order.
+        //    The same reentrancy argument as `send` applies to each call: the
+        //    frame is still on the stack, so no callback can re-enter this
+        //    contract, and all state changes are already written.
+        for transfer in transfers.iter() {
+            match wrapper_client.try_transfer_from(
+                &env.current_contract_address(),
+                &token_id,
+                &user,
+                &transfer.to,
+                &transfer.amount,
+                // No decimals hint: amounts are already in base units.
+                &None,
+            ) {
+                Ok(Ok(())) => emit_event(
+                    &env,
+                    "send_executed",
+                    SendExecutedEvent {
+                        user: user.clone(),
+                        token_id: token_id.clone(),
+                        to: transfer.to,
+                        amount: transfer.amount,
+                    },
+                ),
+                // Same collapse as `send`: any failure reverts the whole call.
+                Ok(Err(_)) | Err(_) => return Err(WalletError::TokenTransferFailed),
+            }
+        }
+
+        emit_event(
+            &env,
+            "batch_executed",
+            (user, token_id, count, total),
+        );
+        Ok(())
     }
 
     // ── Emergency pause (issue #191) ─────────────────────────────────────────
