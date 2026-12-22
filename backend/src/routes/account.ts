@@ -9,8 +9,8 @@ import { AppError } from "../errors/appError";
 import { jwtAuth } from "../middleware/jwtAuth";
 import { requireAccountMatch } from "../middleware/requireAccountMatch";
 import { isValidMuxedId } from "../utils/muxed";
-import { computeMultisigInfo, computeReserveBreakdown, spendableBalance } from "../services/accountInfo";
-import { MAX_EXPORT_RANGE_MS, streamTransactionCsv } from "../services/transactionExport";
+import { computeMultisigInfo, computeReservesView } from "../services/accountInfo";
+import { resolveExportRange, streamTransactionCsv } from "../services/transactionExport";
 import { buildAccountClose, buildClaimableBalanceClaim, buildClaimableBalanceReclaim, listClaimableBalances } from "../services/claimableBalances";
 import { isValidClaimableBalanceId } from "../utils/claimableBalanceId";
 import { hasPaymentFilters } from "../services/paymentFilters";
@@ -446,12 +446,7 @@ export function createAccountRouter(stellar: StellarService): Router {
       try {
         assertValidRequest(req);
         const account = await stellar.getAccount(req.params.publicKey);
-        const reserves = computeReserveBreakdown(account);
-        const balances = account.balances.map((b) => ({
-          ...b,
-          spendable: spendableBalance(b, reserves),
-        }));
-        res.json({ reserves, balances });
+        res.json(computeReservesView(account));
       } catch (err) {
         next(err);
       }
@@ -531,25 +526,10 @@ export function createAccountRouter(stellar: StellarService): Router {
     async (req, res, next) => {
       try {
         assertValidRequest(req);
-        const to = req.query.to ? new Date(req.query.to as string) : new Date();
-        const from = req.query.from
-          ? new Date(req.query.from as string)
-          : new Date(to.getTime() - 365 * 24 * 60 * 60 * 1000);
-
-        if (from.getTime() > to.getTime()) {
-          throw new AppError("from must be before to", {
-            code: "INVALID_EXPORT_RANGE",
-            status: 400,
-          });
-        }
-        if (to.getTime() - from.getTime() > MAX_EXPORT_RANGE_MS) {
-          throw new AppError("Export range must not exceed 1 year", {
-            code: "EXPORT_RANGE_TOO_LARGE",
-            status: 400,
-            details: { maxRangeDays: 366 },
-          });
-        }
-
+        const { from, to } = resolveExportRange({
+          from: req.query.from as string | undefined,
+          to: req.query.to as string | undefined,
+        });
         await streamTransactionCsv(res, stellar, { publicKey: req.params.publicKey, from, to });
       } catch (err) {
         next(err);
