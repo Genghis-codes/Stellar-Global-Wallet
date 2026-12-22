@@ -1,8 +1,14 @@
 # #257: Unified cache with stampede protection
 
-**Status:** proposed · **Size:** L · **Touches:** `src/services/sorobanCache.ts`,
+**Status:** partially implemented · **Size:** L · **Touches:** `src/services/sorobanCache.ts`,
 `src/services/soroban.ts`, new `src/services/cache/`, `src/config.ts`,
 `docs/performance.md`
+
+**Landed so far:** `src/services/cache/` provides `MemoryCache` (replaces
+`ttlCache.ts`) and `createRedisCache(namespace)` (replaces `jsonCache.ts`).
+All callers are migrated and both old files are deleted. Still open from this
+design: single-flight, stale-while-revalidate, metrics, the shared Redis client,
+and moving `sorobanCache.ts` onto the module.
 
 ## Current state
 
@@ -122,7 +128,7 @@ Replacing the registry with prom-client later is a one-file change.
 |---|---|
 | `getCachedSimulate` / `setCachedSimulate` in `soroban.ts` | `sorobanCache.getOrLoad(argsKey, () => simulateUncached(...), { ttlMs: 15_000, staleMs: 5_000 })` |
 | `bustContractCache(contractId)` | `sorobanCache.deletePrefix(contractId + ":")`. The L1 delete is local only; see failure modes. |
-| `jsonCache.ts` / `ttlCache.ts` (if they appear) | Thin wrappers re-exporting `createCache(...)` for one release, then removed. |
+| `ttlCache.ts` / `jsonCache.ts` | Done: moved to `MemoryCache` and `createRedisCache` in `src/services/cache/`, callers migrated, old files deleted. |
 
 `sorobanCache.ts` keeps its exported function names as deprecated wrappers
 until all callers move over, so the change is mechanical and API behaviour is

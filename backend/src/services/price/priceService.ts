@@ -1,4 +1,4 @@
-import { TtlCache } from "../ttlCache";
+import { MemoryCache } from "../cache";
 import { PriceAsset, PriceProvider, PriceQuote, assetId, ProviderQuote } from "./types";
 import { computeConsensusPrice, ProviderContribution } from "./priceConsensus";
 
@@ -16,7 +16,7 @@ import { computeConsensusPrice, ProviderContribution } from "./priceConsensus";
  * requests for the same uncached asset share one upstream lookup.
  */
 export class PriceService {
-  private readonly cache: TtlCache<PriceQuote>;
+  private readonly cache: MemoryCache<PriceQuote>;
   private readonly inFlight = new Map<string, Promise<PriceQuote>>();
 
   constructor(
@@ -24,7 +24,7 @@ export class PriceService {
     ttlMs: number,
     now: () => number = Date.now
   ) {
-    this.cache = new TtlCache<PriceQuote>(ttlMs, now);
+    this.cache = new MemoryCache<PriceQuote>(ttlMs, now);
   }
 
   async getPrice(asset: PriceAsset): Promise<PriceQuote> {

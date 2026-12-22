@@ -1,11 +1,13 @@
 /**
- * Small in-process cache with an explicit TTL per entry and explicit
- * invalidation (#55/#56/#57). Used for price data, where every value is
- * cheap to recompute and short-lived, so a per-instance cache is enough —
- * unlike sorobanCache.ts there's no correctness reason to share it across
- * instances via Redis.
+ * In-process cache tier (#257): explicit TTL per entry, a size cap (the
+ * oldest insertion is evicted first), and explicit invalidation. Per-instance
+ * only, so use it where every value is cheap to recompute and short-lived.
+ * Synchronous, so it is safe on hot paths.
+ *
+ * Keys are built by the caller from the complete input the value depends on.
+ * Never cache per-user secrets here.
  */
-export class TtlCache<T> {
+export class MemoryCache<T> {
   private readonly entries = new Map<string, { value: T; expiresAt: number }>();
 
   constructor(
