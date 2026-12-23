@@ -146,10 +146,12 @@ on behalf of users within a session allowance.
 > globe-wallet and token-wrapper are intended to compose, the current state
 > of their interaction, and integration guidance.
 
-## Design proposals
+## Design notes
 
-Designs for planned work. Each one describes the intended behaviour, API,
-errors, events and test plan before the implementation lands:
+All design notes, architecture references and decision records are indexed
+with their current status in [`docs/design/README.md`](docs/design/README.md).
+Designs for planned work describe the intended behaviour, API, errors, events
+and test plan before the implementation lands:
 
 - [Allowance expiry vs storage TTL](docs/design/allowance-expiry-and-ttl.md) (#244)
 - [Batched multi-send with atomic limits](docs/design/batched-send.md) (#245)
@@ -172,4 +174,5 @@ errors, events and test plan before the implementation lands:
 ## Related Packages
 
 - [`backend/`](../backend/) — REST API (in this monorepo)
-- Web frontend and mobile app — not yet built; see the [root README](../README.md)
+- [`frontend/`](../frontend/) — Next.js web app (in this monorepo)
+- Mobile app — not built yet; see the [root README](../README.md)

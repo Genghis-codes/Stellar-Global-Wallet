@@ -2,6 +2,13 @@
 
 Monorepo containing the wallet app, backend API, contracts, and SDK.
 
+## Documentation
+
+- [Backend design notes](backend/docs/design/README.md)
+- [Contract design notes](contract/docs/design/README.md)
+- [Contract architecture](contract/docs/design/architecture.md)
+- [System threat model](docs/threat-model.md)
+
 ## Getting started
 
 ```bash
