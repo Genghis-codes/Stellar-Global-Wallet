@@ -1,7 +1,7 @@
 // @vitest-environment node
 // stellar-base checks `instanceof Uint8Array`, which fails across the jsdom realm.
 import { describe, expect, it, vi } from "vitest";
-import { Account, Keypair, Networks, Operation, TransactionBuilder } from "@stellar/stellar-sdk";
+import { Account, Asset, Keypair, Networks, Operation, TransactionBuilder } from "@stellar/stellar-sdk";
 import type { AuthApi } from "@/lib/api/endpoints/auth";
 import { MemoryTokenStore } from "@/lib/api/tokens";
 import type { WalletAdapter } from "@/lib/wallet/types";
@@ -14,14 +14,15 @@ const PASS = Networks.TESTNET;
 function challengeXdr(opts: { source?: string; sequence?: string; extraOp?: boolean; timeBounds?: boolean } = {}) {
   const account = new Account(server.publicKey(), opts.sequence ?? "-1");
   const builder = new TransactionBuilder(account, { fee: "100", networkPassphrase: PASS });
-  if (opts.timeBounds !== false) builder.setTimeout(300);
+  // TimeoutInfinite (0) yields unbounded time bounds, which the client must reject.
+  builder.setTimeout(opts.timeBounds === false ? 0 : 300);
   builder.addOperation(
     Operation.manageData({ name: "localhost auth", value: "nonce", source: opts.source ?? user.publicKey() }),
   );
   builder.addOperation(Operation.manageData({ name: "web_auth_domain", value: "localhost", source: server.publicKey() }));
   if (opts.extraOp) {
     builder.addOperation(
-      Operation.payment({ destination: server.publicKey(), asset: "native", amount: "1", source: user.publicKey() }),
+      Operation.payment({ destination: server.publicKey(), asset: Asset.native(), amount: "1", source: user.publicKey() }),
     );
   }
   const tx = builder.build();
@@ -75,7 +76,7 @@ describe("assertLooksLikeChallenge", () => {
 
   it("rejects a tampered challenge containing a payment operation", () => {
     expect(() => assertLooksLikeChallenge(challengeXdr({ extraOp: true }), user.publicKey(), PASS)).toThrow(
-      /manage_data/,
+      /unexpected operations/,
     );
   });
 
@@ -127,7 +128,7 @@ describe("signInWithSep10", () => {
     });
     await expect(
       signInWithSep10({ wallet: w, auth, tokens: new MemoryTokenStore(), networkPassphrase: PASS }),
-    ).rejects.toThrow(/manage_data/);
+    ).rejects.toThrow(/unexpected operations/);
     expect(w.signTransaction).not.toHaveBeenCalled();
     expect(auth.submitChallenge).not.toHaveBeenCalled();
   });

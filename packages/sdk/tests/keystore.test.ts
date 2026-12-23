@@ -300,7 +300,7 @@ test("HardwareWalletKeystore handles disconnect and reconnects cleanly", async (
   connected = false;
   await assert.rejects(
     () => keystore.signTransaction(xdr, { networkPassphrase: Networks.TESTNET }),
-    (err: unknown) => err instanceof KeystoreError && err.code === "DISCONNECTED"
+    (err: unknown) => err instanceof KeystoreError && err.code === "HARDWARE_UNAVAILABLE"
   );
 
   // Reconnect and confirm the adapter recovers.

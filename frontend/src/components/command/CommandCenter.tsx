@@ -118,6 +118,13 @@ export function CommandCenter({ children }: { children: ReactNode }) {
     overlayOpenRef.current = paletteOpen || helpOpen;
   }, [paletteOpen, helpOpen]);
 
+  // Keep the key listener (and its sequence buffer) alive across re-renders:
+  // a router object that changes identity must not reset a half-typed "g s".
+  const routerRef = useRef(router);
+  useEffect(() => {
+    routerRef.current = router;
+  }, [router]);
+
   useEffect(() => {
     const matcher = createSequenceMatcher([...Object.values(GO_SHORTCUTS), HELP_SHORTCUT]);
     function onKeyDown(event: KeyboardEvent) {
@@ -134,11 +141,11 @@ export function CommandCenter({ children }: { children: ReactNode }) {
       if (!sequence) return;
       event.preventDefault();
       if (sequence === HELP_SHORTCUT) setHelpOpen(true);
-      else if (GO_ROUTES[sequence]) router.push(GO_ROUTES[sequence]);
+      else if (GO_ROUTES[sequence]) routerRef.current.push(GO_ROUTES[sequence]);
     }
     document.addEventListener("keydown", onKeyDown);
     return () => document.removeEventListener("keydown", onKeyDown);
-  }, [router]);
+  }, []);
 
   const value = useMemo(() => ({ openPalette, openHelp }), [openPalette, openHelp]);
 

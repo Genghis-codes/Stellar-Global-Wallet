@@ -1,7 +1,7 @@
 import * as StellarSdk from "@stellar/stellar-sdk";
 import { AppError, NotFoundError } from "../errors/appError";
 import { isGAddress } from "../utils/stellarAddress";
-import { TtlCache } from "./ttlCache";
+import { MemoryCache } from "./cache";
 
 export const FEDERATION_TIMEOUT_MS = 3000;
 const FEDERATION_CACHE_TTL_MS = 5 * 60 * 1000; // 5 min
@@ -156,8 +156,8 @@ export function validateFederationMemo(memo: unknown, memoType?: string): { memo
 }
 
 export class FederationService {
-  private readonly cache = new TtlCache<ResolvedAddress>(FEDERATION_CACHE_TTL_MS);
-  private readonly negativeCache = new TtlCache<AppError>(NEGATIVE_CACHE_TTL_MS);
+  private readonly cache = new MemoryCache<ResolvedAddress>(FEDERATION_CACHE_TTL_MS);
+  private readonly negativeCache = new MemoryCache<AppError>(NEGATIVE_CACHE_TTL_MS);
 
   constructor(private readonly resolver: FederationResolver = defaultResolver) {}
 

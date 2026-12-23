@@ -1,7 +1,7 @@
 import { Router } from "express";
 import { Horizon, SorobanRpc } from "@stellar/stellar-sdk";
 import { config } from "../config";
-import { TtlCache } from "../services/ttlCache";
+import { MemoryCache } from "../services/cache";
 import { fromStroops } from "../utils/stroops";
 
 /** Network base fee in stroops; Horizon never accepts less per operation. */
@@ -122,8 +122,8 @@ export function createNetworkRouter(
   fetchSorobanFeeStats: SorobanFeeStatsFetcher = sorobanFeeStats(),
 ): Router {
   const router = Router();
-  const cache = new TtlCache<NetworkFeesResponse>(FEE_CACHE_TTL_MS);
-  const sorobanCache = new TtlCache<NonNullable<NetworkFeesResponse["soroban"]>>(FEE_CACHE_TTL_MS);
+  const cache = new MemoryCache<NetworkFeesResponse>(FEE_CACHE_TTL_MS);
+  const sorobanCache = new MemoryCache<NonNullable<NetworkFeesResponse["soroban"]>>(FEE_CACHE_TTL_MS);
 
   router.get("/fees", async (_req, res) => {
     let fees = cache.get("fees");

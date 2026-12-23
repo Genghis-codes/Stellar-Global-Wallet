@@ -3,28 +3,43 @@ name: Packages
 on:
   push:
     branches: [main]
-    paths:
-      - 'packages/**'
-      - '.github/workflows/packages.yml'
   pull_request:
     paths:
       - 'packages/**'
+      - 'backend/openapi.yaml'
       - '.github/workflows/packages.yml'
 
 jobs:
+  sdk-typescript:
+    name: SDK (TypeScript)
+    runs-on: ubuntu-latest
+    defaults:
+      run: { working-directory: packages/sdk }
+    steps:
+      - uses: actions/checkout@v7
+      - uses: actions/setup-node@v7
+        with:
+          node-version: 22
+          cache: npm
+          cache-dependency-path: package-lock.json
+      # packages/sdk is an npm workspace: the only lockfile is at the repo
+      # root, and the SDK type-checks against the contract bindings' dist/.
+      - run: npm ci
+        working-directory: .
+      - run: npm run build --workspace packages/bindings/globe-wallet
+        working-directory: .
+      - run: npm run type-check
+      - run: npm test
+
   fixtures:
     name: Validate fixtures
     runs-on: ubuntu-latest
     steps:
-      - uses: actions/checkout@v4
-
-      - uses: actions/setup-node@v4
+      - uses: actions/checkout@v7
+      - uses: actions/setup-node@v7
         with:
-          node-version: 20
+          node-version: 22
           cache: npm
-
-      - name: Install dependencies
-        run: npm ci
-
-      - name: Validate fixtures against JSON schemas
-        run: npm run validate:fixtures --workspace packages/fixtures
+      - run: npm ci
+      - name: Type-check fixtures against their schemas
+        run: npm run type-check --workspace packages/fixtures

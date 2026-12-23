@@ -20,7 +20,7 @@ import { parse as parseToml } from "@iarna/toml";
 import type { AssetMetadata, AssetMetadataStatus } from "@stellar-global-wallet/types";
 import { config } from "../config";
 import { HorizonError, NotFoundError } from "../errors/appError";
-import { JsonCache, redisJsonCache } from "./jsonCache";
+import { RedisCache, createRedisCache } from "./cache";
 import { SafeFetchError, isValidPublicHostname, safeHttpsGetText } from "./safeHttpsFetch";
 
 // Canonical definitions live in packages/types so web/mobile share them.
@@ -162,7 +162,7 @@ export interface AssetMetadataDeps {
   /** Returns the issuer's `home_domain` (undefined if unset). Throws NotFoundError if the account doesn't exist. */
   loadHomeDomain: (issuer: string) => Promise<string | undefined>;
   fetchText: (url: string) => Promise<string>;
-  cache: JsonCache;
+  cache: RedisCache;
 }
 
 function hasStatus(err: unknown, status: number): boolean {
@@ -187,7 +187,7 @@ function defaultDeps(): AssetMetadataDeps {
       }
     },
     fetchText: (url) => safeHttpsGetText(url, { timeoutMs: TOML_TIMEOUT_MS, maxBytes: TOML_MAX_BYTES }),
-    cache: redisJsonCache,
+    cache: createRedisCache("json-cache"),
   };
 }
 
