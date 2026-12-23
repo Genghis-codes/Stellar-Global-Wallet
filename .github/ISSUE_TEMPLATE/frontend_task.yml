@@ -1,12 +1,12 @@
 name: Frontend / Mobile Task
-description: Propose or scope a web or mobile app task (the apps are not built yet — see HACKMD.md).
+description: Propose or scope a web or mobile app task (the web app lives in frontend/; the mobile app is planned — see README.md).
 title: "[Frontend]: "
 labels: ["frontend-prep"]
 body:
   - type: markdown
     attributes:
       value: |
-        Before filing, read [CONTRIBUTING.md](../../README.md#-how-you-can-help) and [HACKMD.md](../../HACKMD.md).
+        Before filing, read [CONTRIBUTING.md](../../CONTRIBUTING.md) and [README.md](../../README.md).
         Every section below is **required**. Issues with empty or placeholder sections will be closed without comment.
 
   - type: dropdown
