@@ -12,6 +12,20 @@ npm test               # Jest suite
 npm run type-check
 ```
 
+## Docker Compose
+
+From the repo root:
+
+```bash
+cp backend/.env.example backend/.env
+docker compose up --build
+```
+
+Compose healthchecks Postgres and Redis and waits for them before starting the
+one-shot `seed` service (`npm run seed:demo --workspace backend`). The backend
+starts after seeding completes successfully; re-run seeding with
+`docker compose up seed`.
+
 ## Network fees endpoint
 
 `GET /api/network/fees` returns fee guidance for both classic Stellar transactions and Soroban contract calls.

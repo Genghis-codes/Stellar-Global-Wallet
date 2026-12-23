@@ -82,17 +82,22 @@ export function generateDemoAccounts(entropyPrefix = DEFAULT_OPTIONS.seedEntropy
 
 /**
  * Funds an account using testnet Friendbot with idempotency (ignores errors if already funded).
+ * Bounded by a short timeout so an offline local stack does not hang on startup.
  */
 export async function fundAccountWithFriendbot(
   publicKey: string,
   friendbotUrl = DEFAULT_OPTIONS.friendbotUrl
 ): Promise<boolean> {
+  const controller = new AbortController();
+  const timer = setTimeout(() => controller.abort(), 5_000);
   try {
     const url = `${friendbotUrl}?addr=${encodeURIComponent(publicKey)}`;
-    const res = await fetch(url);
+    const res = await fetch(url, { signal: controller.signal });
     return res.ok || res.status === 400; // 400 usually indicates already funded
   } catch {
     return false;
+  } finally {
+    clearTimeout(timer);
   }
 }
 

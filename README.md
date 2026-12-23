@@ -18,6 +18,24 @@ cd ../contract && cargo test --workspace
 
 The `.env.example` points at a real testnet contract with a demo user, so read endpoints work without deploying anything.
 
+## Docker Compose
+
+`docker-compose.yml` starts Postgres, Redis, a one-shot `seed` service that
+provisions the deterministic demo accounts, and the backend API. Postgres and
+Redis have healthchecks; `seed` waits for both to be healthy, and `backend`
+waits for `seed` to complete successfully.
+
+```bash
+cp backend/.env.example backend/.env
+docker compose up --build
+docker compose up seed        # re-run demo seeding after changing accounts
+```
+
+The `seed` service exits after logging the demo account matrix. Opt-in
+profiles add local Stellar (`--profile local`) and Toxiproxy
+(`--profile chaos`); see [`backend/docs/e2e-local-testing.md`](backend/docs/e2e-local-testing.md)
+and [`backend/docs/chaos-testing.md`](backend/docs/chaos-testing.md).
+
 ## CI and nightly smoke tests
 
 <!-- handsoff-issue-426 -->

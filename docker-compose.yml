@@ -25,6 +25,27 @@ services:
       timeout: 5s
       retries: 10
 
+  # One-shot demo seeding (issue #475). Runs after Postgres/Redis are healthy
+  # and before the backend starts, then exits. Re-run with:
+  #   docker compose up seed
+  seed:
+    build:
+      context: .
+      dockerfile: backend/Dockerfile
+      target: seed
+    command: ["npm", "run", "seed:demo", "--workspace", "backend"]
+    env_file:
+      - backend/.env
+    environment:
+      DATABASE_URL: postgresql://user:password@postgres:5432/globewallet
+      REDIS_URL: redis://redis:6379
+    depends_on:
+      postgres:
+        condition: service_healthy
+      redis:
+        condition: service_healthy
+    restart: "no"
+
   backend:
     build:
       context: .
@@ -45,6 +66,8 @@ services:
         condition: service_healthy
       redis:
         condition: service_healthy
+      seed:
+        condition: service_completed_successfully
     healthcheck:
       test:
         [
