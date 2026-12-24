@@ -2,19 +2,10 @@
  * Query-param parsing for GET /api/v1/account/:publicKey/history (#61).
  *
  * Each validator throws with a field-specific message so express-validator
- * reports it through the shared VALIDATION_ERROR envelope; the matching
- * `parse*` helpers turn the (already-validated) raw strings into a
- * `HistoryFilters` object.
+ * reports it through the shared VALIDATION_ERROR envelope.
  */
 import { StrKey } from "@stellar/stellar-sdk";
-import {
-  AssetFilter,
-  HISTORY_DIRECTIONS,
-  HISTORY_ITEM_TYPES,
-  HistoryDirection,
-  HistoryFilters,
-  HistoryItemType,
-} from "../services/transactionHistory";
+import { AssetFilter } from "../services/transactionHistory";
 import {
   PAYMENT_DIRECTIONS,
   PAYMENT_TYPES,
@@ -60,42 +51,12 @@ export function validateAssetFilter(raw: unknown): true {
   return true;
 }
 
-export function validateTypeFilter(raw: unknown): true {
-  for (const v of splitList(raw)) {
-    if (!HISTORY_ITEM_TYPES.includes(v as HistoryItemType)) {
-      throw new Error(`"${v}" is not a valid type; expected one of ${HISTORY_ITEM_TYPES.join(", ")}`);
-    }
-  }
-  return true;
-}
-
-export function validateDirectionFilter(raw: unknown): true {
-  for (const v of splitList(raw)) {
-    if (!HISTORY_DIRECTIONS.includes(v as HistoryDirection)) {
-      throw new Error(`"${v}" is not a valid direction; expected one of ${HISTORY_DIRECTIONS.join(", ")}`);
-    }
-  }
-  return true;
-}
-
 /** `until` must be after `since` when both are given. */
 export function validateDateRange(until: unknown, since: unknown): true {
   if (typeof since === "string" && typeof until === "string" && Date.parse(until) <= Date.parse(since)) {
     throw new Error("until must be later than since");
   }
   return true;
-}
-
-export function parseHistoryFilters(query: Record<string, unknown>): HistoryFilters {
-  const filters: HistoryFilters = {};
-  if (typeof query.asset === "string") filters.assets = splitList(query.asset).map(parseAssetToken);
-  if (typeof query.type === "string") filters.types = splitList(query.type) as HistoryItemType[];
-  if (typeof query.direction === "string") {
-    filters.directions = splitList(query.direction) as HistoryDirection[];
-  }
-  if (typeof query.since === "string") filters.since = new Date(query.since);
-  if (typeof query.until === "string") filters.until = new Date(query.until);
-  return filters;
 }
 
 // ---------------------------------------------------------------------------

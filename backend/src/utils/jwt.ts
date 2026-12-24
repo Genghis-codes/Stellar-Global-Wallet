@@ -397,14 +397,6 @@ export async function revokeRefreshToken(token: string): Promise<void> {
   await getDefaultStore().revoke(token);
 }
 
-export async function getRefreshTokenSub(token: string): Promise<string | null> {
-  return getDefaultStore().getSub(token);
-}
-
-export async function getRefreshTokenSessionId(token: string): Promise<string | null> {
-  return getDefaultStore().getSessionId(token);
-}
-
 export async function listSessions(sub: string): Promise<SessionInfo[]> {
   return getDefaultStore().listSessions(sub);
 }

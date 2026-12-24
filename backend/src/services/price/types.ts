@@ -101,13 +101,6 @@ export function formatPrice(value: number): string {
 }
 
 /**
- * Parses a decimal price string back to number.
- */
-export function parsePrice(value: string): number {
-  return Number(value);
-}
-
-/**
  * Computes volume-weighted average price from an array of (price, volume)
  * pairs. Returns null if total volume is 0 or input is empty.
  */

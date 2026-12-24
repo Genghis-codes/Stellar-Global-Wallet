@@ -172,10 +172,6 @@ export const CSV_COLUMNS_WITH_FX = [
 
 export type CsvRowWithFx = CsvRow & Record<"fx_rate" | "fx_source" | "fx_snapshot_date", string>;
 
-export function toCsvLineWithFx(row: CsvRowWithFx): string {
-  return CSV_COLUMNS_WITH_FX.map((col) => escapeCsvCell(row[col])).join(",") + "\r\n";
-}
-
 /** Write honouring backpressure; rejects if the client disconnects mid-wait. */
 function write(res: Response, chunk: string): Promise<void> {
   if (res.destroyed) return Promise.reject(new Error("client disconnected"));

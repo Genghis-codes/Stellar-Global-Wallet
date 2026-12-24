@@ -318,36 +318,3 @@ export async function withSpan<T>(
     }
   });
 }
-
-/**
- * Run a synchronous function within a span.
- */
-export function withSpanSync<T>(
-  name: string,
-  attributes: Record<string, string | number | boolean> = {},
-  fn: (span: Span) => T,
-  kind: SpanKind = "INTERNAL"
-): T {
-  const parent = getActiveSpan();
-  const traceId = parent?.traceId ?? crypto.randomBytes(16).toString("hex");
-  const parentId = parent?.spanId;
-
-  const span = new Span(name, {
-    traceId,
-    parentId,
-    kind,
-    attributes,
-  });
-
-  return asyncLocalStorage.run(span, () => {
-    try {
-      const result = fn(span);
-      span.end({ code: "OK" });
-      return result;
-    } catch (err) {
-      span.recordException(err);
-      span.end({ code: "ERROR", message: err instanceof Error ? err.message : String(err) });
-      throw err;
-    }
-  });
-}

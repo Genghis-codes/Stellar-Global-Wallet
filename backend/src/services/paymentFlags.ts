@@ -41,8 +41,6 @@ export interface PaymentFlagOptions {
   verifiedAssets: ReadonlySet<string>;
 }
 
-export const DEFAULT_DUST_THRESHOLD = 0.5;
-
 /** Matches a scheme-qualified URL or a bare `www.` host anywhere in the text. */
 const URL_PATTERN = /https?:\/\/\S+|\bwww\.\S+/i;
 

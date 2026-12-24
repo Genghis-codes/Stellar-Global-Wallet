@@ -97,17 +97,6 @@ export class FxUnavailableError extends AppError {
   }
 }
 
-/**
- * Validate a raw `?currency=` value (case-insensitive). Absent → USD.
- * Throws UnsupportedCurrencyError (400) for anything not in the list.
- */
-export function parseCurrency(raw: unknown, locale = "en"): FiatCurrency {
-  if (raw === undefined || raw === "") return FX_BASE_CURRENCY;
-  const value = typeof raw === "string" ? raw.trim().toUpperCase() : String(raw);
-  if (!isSupportedCurrency(value)) throw new UnsupportedCurrencyError(value, locale);
-  return value;
-}
-
 interface RateSet {
   rates: Record<string, number>;
   updatedAt: string;

@@ -112,22 +112,6 @@ export function computeConsensusPrice(contributions: ProviderContribution[]): Co
   };
 }
 
-/**
- * Check if a consensus price is stale and should be considered unreliable.
- */
-export function isStale(consensus: ConsensusPrice, maxAgeMs: number = 5 * 60_000): boolean {
-  const parsed = Date.parse(consensus.updatedAt);
-  if (isNaN(parsed)) return true;
-  return Date.now() - parsed > maxAgeMs;
-}
-
-/**
- * Check if a consensus price is manipulation-resistant based on confidence.
- */
-export function isReliable(consensus: ConsensusPrice, minConfidence: number = 0.5): boolean {
-  return consensus.confidence >= minConfidence;
-}
-
 function isProviderSource(name: string): name is "stellar_dex" | "coingecko" {
   return name === "stellar_dex" || name === "coingecko";
 }

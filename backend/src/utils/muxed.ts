@@ -20,18 +20,6 @@ export function isValidMuxedId(value: unknown): boolean {
 }
 
 /**
- * Parse a muxed sub-account ID from a JSON number or decimal string.
- * Returns `null` for anything that is not a valid uint64 muxed ID.
- *
- * Shared parsing semantics with the SDK validator: leading zeros are
- * accepted for decimal strings, but the numeric value must fit in uint64.
- */
-export function parseMuxedId(value: unknown): bigint | null {
-  if (!isValidMuxedId(value)) return null;
-  return typeof value === "number" ? BigInt(value) : BigInt(value as string);
-}
-
-/**
  * Extract the muxed sub-account ID from a SEP-0023 M-address.
  *
  * M-addresses are StrKey-encoded with version byte 12 (MUXED_ACCOUNT),
