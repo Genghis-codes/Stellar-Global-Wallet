@@ -1,3 +1,4 @@
+import { pathParam } from "../utils/pathParam";
 import { Router, Request, Response, NextFunction } from "express";
 import { body, param } from "express-validator";
 import { config } from "../config";
@@ -392,7 +393,7 @@ export function createWalletRouter(stellar: StellarService): Router {
   // and custodial services use muxed accounts to tag deposits to a sub-account.
   walletRouter.post(
     "/:publicKey/muxed",
-    requireAccountMatch((req) => req.params.publicKey),
+    requireAccountMatch((req) => pathParam(req, "publicKey")),
     param("publicKey")
       .isLength({ min: 56, max: 56 })
       .bail()
@@ -406,7 +407,7 @@ export function createWalletRouter(stellar: StellarService): Router {
     (req, res, next) => {
       try {
         assertValidRequest(req);
-        const publicKey = req.params.publicKey;
+        const publicKey = pathParam(req, "publicKey");
         const id = BigInt(req.body.id);
         // MuxedAccount only needs the base account ID; the sequence number
         // is irrelevant for deriving the M... address.
@@ -670,12 +671,12 @@ export function createWalletRouter(stellar: StellarService): Router {
 
   walletRouter.get(
     "/:publicKey/thresholds",
-    requireAccountMatch((req) => req.params.publicKey),
+    requireAccountMatch((req) => pathParam(req, "publicKey")),
     param("publicKey").custom(isGAddress).withMessage(publicKeyMessage),
     async (req, res, next) => {
       try {
         assertValidRequest(req);
-        const result = await stellar.getAccountThresholds(req.params.publicKey);
+        const result = await stellar.getAccountThresholds(pathParam(req, "publicKey"));
         res.json(result);
       } catch (err) {
         next(err);

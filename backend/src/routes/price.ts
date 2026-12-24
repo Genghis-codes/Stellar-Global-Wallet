@@ -1,3 +1,4 @@
+import { pathParam } from "../utils/pathParam";
 import { NextFunction, Request, Response, Router } from "express";
 import { ValidationError } from "../errors/appError";
 import {
@@ -80,7 +81,7 @@ export function createPriceRouter(prices: PriceService, history: PriceHistorySer
   router.get(
     "/:asset/history",
     wrap(async (req, res) => {
-      const asset = parseAssetParam(req.params.asset, "params", "asset");
+      const asset = parseAssetParam(pathParam(req, "asset"), "params", "asset");
       const range = req.query.range ?? "7d";
       if (!isHistoryRange(range)) {
         throw new ValidationError([
@@ -102,7 +103,7 @@ export function createPriceRouter(prices: PriceService, history: PriceHistorySer
   router.get(
     "/:asset",
     wrap(async (req, res) => {
-      const asset = parseAssetParam(req.params.asset, "params", "asset");
+      const asset = parseAssetParam(pathParam(req, "asset"), "params", "asset");
       const quote = await prices.getPrice(asset);
       res.set("Cache-Control", "public, max-age=30");
       res.json(quote);

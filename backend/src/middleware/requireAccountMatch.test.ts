@@ -1,3 +1,4 @@
+import { pathParam } from "../utils/pathParam";
 import express, { NextFunction, Request, Response } from 'express';
 import { Keypair } from '@stellar/stellar-sdk';
 import request from 'supertest';
@@ -35,7 +36,7 @@ function buildApp() {
   app.post('/user', requireAccountMatch('user'), ok);
   app.post('/guardian', requireAccountMatch('guardian'), ok);
   // Path-scoped route: the resolver reads the account from the URL.
-  app.post('/account/:publicKey', requireAccountMatch((req) => req.params.publicKey), ok);
+  app.post('/account/:publicKey', requireAccountMatch((req) => pathParam(req, "publicKey")), ok);
   // Protected route that declares no actor field: must deny by default.
   app.post('/unprotected', requireAccountMatch(), ok);
   // Error handler mapping AppError status codes.

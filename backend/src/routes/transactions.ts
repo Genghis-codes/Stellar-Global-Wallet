@@ -1,3 +1,4 @@
+import { pathParam } from "../utils/pathParam";
 import { Router } from "express";
 import { param, query } from "express-validator";
 import { assertValidRequest } from "../middleware/requestValidation";
@@ -38,7 +39,7 @@ export function createTransactionsRouter(
           });
         }
 
-        const hash = req.params.hash.toLowerCase();
+        const hash = pathParam(req, "hash").toLowerCase();
         const record = await txStore.get(hash);
 
         if (!record) {
@@ -57,7 +58,7 @@ export function createTransactionsRouter(
   router.get(
     "/account/:accountId/statuses",
     jwtAuth,
-    requireAccountMatch((req) => req.params.accountId),
+    requireAccountMatch((req) => pathParam(req, "accountId")),
     param("accountId").custom(isValidAccountId).withMessage("account must be a valid G... address"),
     query("limit").optional().isInt({ min: 1, max: 100 }).withMessage("limit must be between 1 and 100"),
     async (req, res, next) => {
@@ -72,7 +73,7 @@ export function createTransactionsRouter(
           });
         }
 
-        const accountId = req.params.accountId;
+        const accountId = pathParam(req, "accountId");
         const limit = parseInt(req.query.limit as string, 10) || 20;
 
         const records = await txStore.listForAccount(accountId, limit);
@@ -99,12 +100,12 @@ export function createTransactionsRouter(
 
         if (stellar) {
           const detail = await stellar.getTransactionDetail(
-            req.params.hash.toLowerCase(),
+            pathParam(req, "hash").toLowerCase(),
             req.query.account as string | undefined
           );
           res.json(detail);
         } else if (txStore) {
-          const hash = req.params.hash.toLowerCase();
+          const hash = pathParam(req, "hash").toLowerCase();
           const record = await txStore.get(hash);
 
           if (!record) {

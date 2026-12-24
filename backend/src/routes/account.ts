@@ -1,3 +1,4 @@
+import { pathParam } from "../utils/pathParam";
 import { Router } from "express";
 import { body, param, query } from "express-validator";
 import { Account, MuxedAccount } from "@stellar/stellar-sdk";
@@ -302,12 +303,12 @@ export function createAddressBookRouter(store: AddressBookStore = createInMemory
   router.get(
     "/:publicKey/contacts",
     jwtAuth,
-    requireAccountMatch((req) => req.params.publicKey),
+    requireAccountMatch((req) => pathParam(req, "publicKey")),
     accountParam,
     async (req, res, next) => {
       try {
         assertValidRequest(req);
-        const items = await store.list(req.params.publicKey);
+        const items = await store.list(pathParam(req, "publicKey"));
         res.json({ items });
       } catch (err) {
         next(err);
@@ -318,7 +319,7 @@ export function createAddressBookRouter(store: AddressBookStore = createInMemory
   router.post(
     "/:publicKey/contacts",
     jwtAuth,
-    requireAccountMatch((req) => req.params.publicKey),
+    requireAccountMatch((req) => pathParam(req, "publicKey")),
     accountParam,
     contactNameValidator,
     contactAddressValidator,
@@ -327,7 +328,7 @@ export function createAddressBookRouter(store: AddressBookStore = createInMemory
     async (req, res, next) => {
       try {
         assertValidRequest(req);
-        const record = await store.create(req.params.publicKey, {
+        const record = await store.create(pathParam(req, "publicKey"), {
           name: req.body.name,
           address: req.body.address,
           memo: req.body.memo,
@@ -343,7 +344,7 @@ export function createAddressBookRouter(store: AddressBookStore = createInMemory
   router.put(
     "/:publicKey/contacts/:contactId",
     jwtAuth,
-    requireAccountMatch((req) => req.params.publicKey),
+    requireAccountMatch((req) => pathParam(req, "publicKey")),
     accountParam,
     param("contactId").isString().isLength({ min: 1 }).withMessage("contactId is required"),
     body("name").optional().isString().trim().isLength({ min: 1, max: CONTACT_NAME_MAX }).withMessage(`name must be between 1 and ${CONTACT_NAME_MAX} characters`),
@@ -354,7 +355,7 @@ export function createAddressBookRouter(store: AddressBookStore = createInMemory
     async (req, res, next) => {
       try {
         assertValidRequest(req);
-        const record = await store.update(req.params.publicKey, req.params.contactId, {
+        const record = await store.update(pathParam(req, "publicKey"), pathParam(req, "contactId"), {
           name: req.body.name,
           address: req.body.address,
           memo: req.body.memo,
@@ -371,13 +372,13 @@ export function createAddressBookRouter(store: AddressBookStore = createInMemory
   router.delete(
     "/:publicKey/contacts/:contactId",
     jwtAuth,
-    requireAccountMatch((req) => req.params.publicKey),
+    requireAccountMatch((req) => pathParam(req, "publicKey")),
     accountParam,
     param("contactId").isString().isLength({ min: 1 }).withMessage("contactId is required"),
     async (req, res, next) => {
       try {
         assertValidRequest(req);
-        const removed = await store.remove(req.params.publicKey, req.params.contactId);
+        const removed = await store.remove(pathParam(req, "publicKey"), pathParam(req, "contactId"));
         if (!removed) {
           throw new AppError("contact not found", { code: "CONTACT_NOT_FOUND", status: 404 });
         }
@@ -400,7 +401,7 @@ export function createAccountRouter(stellar: StellarService): Router {
     async (req, res, next) => {
       try {
         assertValidRequest(req);
-        const account = await stellar.getAccount(req.params.publicKey);
+        const account = await stellar.getAccount(pathParam(req, "publicKey"));
         res.json(account);
       } catch (err) {
         next(err);
@@ -414,7 +415,7 @@ export function createAccountRouter(stellar: StellarService): Router {
     async (req, res, next) => {
       try {
         assertValidRequest(req);
-        const balances = await stellar.getBalances(req.params.publicKey);
+        const balances = await stellar.getBalances(pathParam(req, "publicKey"));
         res.json({ balances });
       } catch (err) {
         next(err);
@@ -430,7 +431,7 @@ export function createAccountRouter(stellar: StellarService): Router {
     async (req, res, next) => {
       try {
         assertValidRequest(req);
-        const account = await stellar.getAccount(req.params.publicKey);
+        const account = await stellar.getAccount(pathParam(req, "publicKey"));
         res.json(computeMultisigInfo(account));
       } catch (err) {
         next(err);
@@ -445,7 +446,7 @@ export function createAccountRouter(stellar: StellarService): Router {
     async (req, res, next) => {
       try {
         assertValidRequest(req);
-        const account = await stellar.getAccount(req.params.publicKey);
+        const account = await stellar.getAccount(pathParam(req, "publicKey"));
         res.json(computeReservesView(account));
       } catch (err) {
         next(err);
@@ -467,10 +468,10 @@ export function createAccountRouter(stellar: StellarService): Router {
       try {
         assertValidRequest(req);
         const id = BigInt(req.body.id).toString();
-        const muxed = new MuxedAccount(new Account(req.params.publicKey, "0"), id);
+        const muxed = new MuxedAccount(new Account(pathParam(req, "publicKey"), "0"), id);
         res.json({
           address: muxed.accountId(),
-          baseAccount: req.params.publicKey,
+          baseAccount: pathParam(req, "publicKey"),
           id,
         });
       } catch (err) {
@@ -494,7 +495,7 @@ export function createAccountRouter(stellar: StellarService): Router {
           cursor: req.query.cursor,
           limit: req.query.limit,
         });
-        const result = await stellar.getTransactions(req.params.publicKey, {
+        const result = await stellar.getTransactions(pathParam(req, "publicKey"), {
           limit: limit ?? DEFAULT_PAGE_LIMIT,
           cursor,
         });
@@ -519,7 +520,7 @@ export function createAccountRouter(stellar: StellarService): Router {
   accountRouter.get(
     "/:publicKey/transactions/export.csv",
     jwtAuth,
-    requireAccountMatch((req) => req.params.publicKey),
+    requireAccountMatch((req) => pathParam(req, "publicKey")),
     param("publicKey").custom(isGAddress).withMessage(publicKeyMessage),
     query("from").optional().isISO8601({ strict: true }).withMessage("from must be an ISO-8601 date"),
     query("to").optional().isISO8601({ strict: true }).withMessage("to must be an ISO-8601 date"),
@@ -530,7 +531,7 @@ export function createAccountRouter(stellar: StellarService): Router {
           from: req.query.from as string | undefined,
           to: req.query.to as string | undefined,
         });
-        await streamTransactionCsv(res, stellar, { publicKey: req.params.publicKey, from, to });
+        await streamTransactionCsv(res, stellar, { publicKey: pathParam(req, "publicKey"), from, to });
       } catch (err) {
         next(err);
       }
@@ -558,7 +559,7 @@ export function createAccountRouter(stellar: StellarService): Router {
           limit: req.query.limit,
         });
         const filters = parsePaymentFilters(req.query as Record<string, unknown>);
-        const result = await stellar.getPaymentHistory(req.params.publicKey, {
+        const result = await stellar.getPaymentHistory(pathParam(req, "publicKey"), {
           limit: limit ?? DEFAULT_PAGE_LIMIT,
           cursor,
           ...(hasPaymentFilters(filters) ? { filters } : {}),
@@ -585,7 +586,7 @@ export function createAccountRouter(stellar: StellarService): Router {
   accountRouter.post(
     "/:publicKey/close/build",
     jwtAuth,
-    requireAccountMatch((req) => req.params.publicKey),
+    requireAccountMatch((req) => pathParam(req, "publicKey")),
     param("publicKey").custom(isGAddress).withMessage(publicKeyMessage),
     body("destination")
       .exists({ checkNull: true })
@@ -597,7 +598,7 @@ export function createAccountRouter(stellar: StellarService): Router {
       try {
         assertValidRequest(req);
         const result = await buildAccountClose(stellar, {
-          publicKey: req.params.publicKey,
+          publicKey: pathParam(req, "publicKey"),
           destination: req.body.destination,
           dryRun: req.body.dryRun === true,
         });
@@ -626,7 +627,7 @@ export function createAccountRouter(stellar: StellarService): Router {
           limit: req.query.limit,
         });
         const result = await listClaimableBalances(stellar, {
-          publicKey: req.params.publicKey,
+          publicKey: pathParam(req, "publicKey"),
           limit: limit ?? DEFAULT_PAGE_LIMIT,
           cursor,
         });
@@ -643,15 +644,15 @@ export function createAccountRouter(stellar: StellarService): Router {
   accountRouter.post(
     "/:publicKey/claimable-balances/:balanceId/claim/build",
     jwtAuth,
-    requireAccountMatch((req) => req.params.publicKey),
+    requireAccountMatch((req) => pathParam(req, "publicKey")),
     param("publicKey").custom(isGAddress).withMessage(publicKeyMessage),
     param("balanceId").custom(isValidClaimableBalanceId).withMessage("balanceId must be a valid claimable balance id"),
     async (req, res, next) => {
       try {
         assertValidRequest(req);
         const result = await buildClaimableBalanceClaim(stellar, {
-          publicKey: req.params.publicKey,
-          balanceId: req.params.balanceId,
+          publicKey: pathParam(req, "publicKey"),
+          balanceId: pathParam(req, "balanceId"),
         });
         res.json(result);
       } catch (err) {
@@ -665,15 +666,15 @@ export function createAccountRouter(stellar: StellarService): Router {
   accountRouter.post(
     "/:publicKey/claimable-balances/:balanceId/reclaim/build",
     jwtAuth,
-    requireAccountMatch((req) => req.params.publicKey),
+    requireAccountMatch((req) => pathParam(req, "publicKey")),
     param("publicKey").custom(isGAddress).withMessage(publicKeyMessage),
     param("balanceId").custom(isValidClaimableBalanceId).withMessage("balanceId must be a valid claimable balance id"),
     async (req, res, next) => {
       try {
         assertValidRequest(req);
         const result = await buildClaimableBalanceReclaim(stellar, {
-          publicKey: req.params.publicKey,
-          balanceId: req.params.balanceId,
+          publicKey: pathParam(req, "publicKey"),
+          balanceId: pathParam(req, "balanceId"),
         });
         res.json(result);
       } catch (err) {
@@ -703,7 +704,7 @@ export function createAccountRouter(stellar: StellarService): Router {
         const filters = parsePaymentFilters(req.query as Record<string, unknown>);
         const result = await getUnifiedActivityFeed({
           stellar,
-          publicKey: req.params.publicKey,
+          publicKey: pathParam(req, "publicKey"),
           limit: (req.query.limit as number | undefined) ?? DEFAULT_PAGE_LIMIT,
           cursor: req.query.cursor as string | undefined,
           ...(hasPaymentFilters(filters) ? { filters } : {}),
