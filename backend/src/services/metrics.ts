@@ -374,6 +374,32 @@ export const metrics = {
   horizonInflightGets: register(
     new Gauge("horizon_inflight_gets", "Horizon GET requests currently in flight upstream")
   ),
+  /** #392 — Actual/estimated fee ratio per fee kind. */
+  feeAccuracyRatio: register(
+    new Histogram("fee_accuracy_ratio", "Actual fee charged divided by the estimate, by kind", [
+      0.25, 0.5, 0.75, 0.9, 1, 1.1, 1.25, 1.5, 2, 4,
+    ])
+  ),
+  /** #392 — Fee accuracy samples recorded, by kind and band (under/ok/over). */
+  feeAccuracySamples: register(
+    new Counter("fee_accuracy_samples_total", "Fee accuracy samples recorded, by kind and band")
+  ),
+  /** #393 — Fee-estimate drift alerts fired, by kind. */
+  feeDriftAlerts: register(
+    new Counter("fee_drift_alerts_total", "Fee estimate drift alerts fired, by kind")
+  ),
+  /** #395 — Fee sponsorship requests refused, by reason. */
+  feeSponsorBlocked: register(
+    new Counter("fee_sponsor_blocked_total", "Fee sponsorship requests refused, by reason")
+  ),
+  /** #394 — Fraction of the global daily sponsorship budget consumed. */
+  feeSponsorDailyUsageFraction: register(
+    new Gauge("fee_sponsor_daily_usage_fraction", "Fraction of the global daily fee-sponsorship budget consumed")
+  ),
+  /** #394 — Stroops spent on fee sponsorship, by outcome. */
+  feeSponsorSpendTotal: register(
+    new Counter("fee_sponsor_spend_stroops_total", "Stroops spent sponsoring fees, by outcome")
+  ),
 };
 
 export function renderMetrics(): string {

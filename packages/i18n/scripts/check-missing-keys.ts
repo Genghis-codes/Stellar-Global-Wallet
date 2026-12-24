@@ -45,6 +45,7 @@ const REQUIRED_ERROR_KEYS: string[] = loadBackendErrorCodes();
 //   backend/src/services/recoveryNotifier.ts
 //   backend/src/services/emailNotifier.ts
 //   backend/src/services/assetMigrationNotifier.ts
+//   backend/src/services/paymentNotifier.ts (claimable balances)
 const REQUIRED_NOTIFICATION_KEYS: string[] = [
   "payment.received.title",
   "payment.received.body",
@@ -67,6 +68,14 @@ const REQUIRED_NOTIFICATION_KEYS: string[] = [
   "migration.asset_untracked.title",
   "migration.asset_untracked.body",
   "migration.asset_untracked.body_limited",
+  "claimableBalance.created.title",
+  "claimableBalance.created.body",
+  "claimableBalance.expiring.title",
+  "claimableBalance.expiring.body",
+  "email.claimable_balance_created.subject",
+  "email.claimable_balance_created.body",
+  "email.claimable_balance_expiring.subject",
+  "email.claimable_balance_expiring.body",
 ];
 
 function check(
