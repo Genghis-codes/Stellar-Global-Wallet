@@ -62,6 +62,13 @@ flowchart LR
 
 A React Native mobile app is planned but not built yet.
 
+## Documentation
+
+- [Backend design notes](backend/docs/design/README.md)
+- [Contract design notes](contract/docs/design/README.md)
+- [Contract architecture](contract/docs/design/architecture.md)
+- [System threat model](docs/threat-model.md)
+
 ## Getting started
 
 Install dependencies from the **repo root** (this is an npm workspaces

@@ -2,6 +2,9 @@
 
 Express + TypeScript API for the Stellar Global Wallet.
 
+Design notes live in [`docs/design/README.md`](docs/design/README.md), indexed
+with their implementation status.
+
 Tracing is configured via environment variables:
 
 ```bash
