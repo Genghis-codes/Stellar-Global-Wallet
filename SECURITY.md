@@ -30,9 +30,9 @@ Stellar/Soroban contract security guidance.
 | Supply chain (A03) | Rust dependency policy (`cargo deny`) | `contract/deny.toml` |
 | Misconfiguration (A02) | Helmet with API-only CSP (`default-src 'none'`), strict CORS allow-list, `trust proxy` hop count, small JSON body limits | `backend/src/app.ts` |
 | Misconfiguration (A02) | Per-request nonce CSP, HSTS, `X-Frame-Options: DENY`, COOP, Permissions-Policy, no `X-Powered-By`, no public source maps | `frontend/src/proxy.ts`, `frontend/next.config.ts` |
-| Access control (A01) | Authorisation matrix, row-level security, API keys | `backend/docs/security/authz-matrix.md`, `backend/docs/rls.md`, `backend/docs/api-keys.md` |
-| Resource abuse (API4) | Global and per-account rate limits | `backend/docs/rate-limits.md`, `backend/docs/per-account-rate-limits.md` |
+| Access control (A01) | Authorisation matrix, row-level security, API keys | `backend/docs/security/authz-matrix.md`, `backend/docs/security/rls.md`, `backend/docs/api/api-keys.md` |
+| Resource abuse (API4) | Global and per-account rate limits | `backend/docs/api/rate-limits.md`, `backend/docs/api/per-account-rate-limits.md` |
 | Contracts | `require_auth` on privileged calls, constructor-bound admin (no front-runnable `initialize`), approved-WASM upgrades, time-locked recovery, `overflow-checks = true` in release | `contract/contracts/*`, `contract/Cargo.toml` |
 | Copying | Proprietary licence, all rights reserved (SDK: MIT) | `LICENSE` |
 
-The full threat model is in [backend/docs/security-model.md](backend/docs/security-model.md).
+The full threat model is in [backend/docs/security/security-model.md](backend/docs/security/security-model.md).
