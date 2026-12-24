@@ -1,0 +1,60 @@
+# Architecture
+
+Stellar Global Wallet (GlobeWallet) is a multi-asset Stellar wallet: a Next.js web
+app, an Express API, Soroban contracts that enforce wallet policy, and shared
+TypeScript packages. It runs on testnet. The API map, contract behaviour and
+recovery lifecycle are in [docs/architecture/overview.md](docs/architecture/overview.md).
+
+## Components
+
+| Component | Path | Stack | Role |
+| --- | --- | --- | --- |
+| Web app | [`frontend/`](frontend/README.md) | Next.js 16, React 19, TanStack Query, Freighter | Dashboard, send/pay/receive, swap, assets, claimable balances, contacts, security, settings (`src/app/(app)/`) |
+| API | [`backend/`](backend/README.md) | Express 5, TypeScript, `pg`, `redis` | REST under `/api/v1` (spec: [`backend/openapi.yaml`](backend/openapi.yaml)); SEP-10 auth, Horizon and Soroban access, notifications, audit log |
+| Contracts | [`contract/`](contract/README.md) | Rust, soroban-sdk 30 | `globe-wallet` (allowlist, daily spend limit, recovery, timelocked admin), `token-wrapper`, `smart-account`, `passkey-account`, `account-factory` |
+| SDK | [`packages/sdk/`](packages/sdk/README.md) | TypeScript | Typed API and contract client used by the frontend |
+| Shared packages | `packages/types`, `i18n`, `fixtures`, `bindings` | TypeScript | Domain types, message catalogues, test fixtures, generated contract bindings |
+
+PostgreSQL holds sessions, preferences, devices, pending multisig transactions and
+the audit log; Redis holds locks, caches and rate limits. A mobile app is planned
+but not built.
+
+## Data flow
+
+```mermaid
+flowchart LR
+  U[User + Freighter] --> W[Web app]
+  W -- "@globe-wallet/sdk, REST" --> A[Express API]
+  A --- PG[(PostgreSQL)]
+  A --- RD[(Redis)]
+  A -- "balances, payments, fees" --> H[Horizon]
+  A -- "simulate, send" --> R[Soroban RPC]
+  R --> GW[globe-wallet]
+  GW -- transfer_from --> TW[token-wrapper]
+  SA[smart-account / passkey-account] --> GW
+  F[account-factory] -. deploys .-> SA
+```
+
+1. The user signs in with SEP-10: the API issues a challenge, Freighter signs it,
+   the API returns a JWT.
+2. Classic operations (payments, path payments, multisig, fee-bump) go through
+   Horizon. Contract calls are simulated first, so a call over the daily limit fails
+   with `SpendLimitExceeded` before submission, then sent through Soroban RPC.
+3. Results and status changes are stored in Postgres and pushed to the user via
+   the transaction status feed, push or email.
+
+## Deploy topology
+
+- Backend: [`render.yaml`](render.yaml) Blueprint (Oregon) creates a testnet preview
+  API (`globewallet-api-preview`, Node, Starter plan with autoscaling and PR
+  previews, `/health`), a free Postgres 16 database and a free Redis. Secrets are
+  `sync: false` and set in Render.
+- Local: `docker compose up --build` runs Postgres, Redis, a demo `seed` job and
+  the API; `--profile local` adds a local Stellar node, `--profile chaos` adds
+  Toxiproxy. Run the frontend with `npm run dev --workspace frontend`.
+- Frontend: no hosted deployment is configured in this repo; build with
+  `npm run build --workspace frontend` and point `NEXT_PUBLIC_API_URL` at the API.
+- Contracts: deployed with `contract/scripts/deploy.sh` (`deploy-local.sh` for a
+  local node); testnet IDs are recorded in `contract/deployments/testnet.json`.
+- Releases: `release.yml` publishes signed (Sigstore) SDK packages and images with
+  SLSA provenance. See [CI, releases and deployment](docs/operations/ci-release-and-deploy.md).

@@ -52,10 +52,13 @@ the source of truth for every HTTP route. The typed client is
 | Account | `/api/v1/account` | Balances, transactions, contacts, exports |
 | Wallet | `/api/v1/wallet` | Payments, path payments, multisig, fee-bump |
 | Contract | `/api/v1/contract` | Wallet asset reads and contract spend |
-| Transactions | `/api/v1/transactions` | Submission status streaming |
+| Transactions | `/api/v1/transactions` | Transaction detail and per-account status feed |
+| Resolve | `/api/v1/resolve` | `G...`, muxed `M...` and federation (`name*domain`) addresses |
 | Assets & prices | `/api/v1/assets`, `/api/v1/price` | Curated assets, prices and FX |
 | Devices & preferences | `/api/v1/me/*`, `/api/v1/pending-txs` | Push devices, email, preferences |
-| Feature flags & config | `/api/v1/flags`, `/api/v1/config`, `/api/v1/network` | Runtime capability discovery |
+| Feature flags & config | `/api/v1/flags`, `/api/v1/config`, `/api/v1/network` | Runtime capability discovery, fee estimates |
+| Dev (testnet only) | `/api/v1/dev` | Friendbot funding; not mounted on mainnet |
+| Admin | `/api/v1/admin/rotate-jwt-keys` | `API_KEY`-protected JWT key rotation |
 | CSP reports | `/csp-report` | Unversioned; see [`backend/docs/security/csp.md`](../../backend/docs/security/csp.md) |
 
 See [`backend/docs/operations/environments.md`](../../backend/docs/operations/environments.md) for which

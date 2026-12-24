@@ -13,7 +13,7 @@ packages**.
 |:-:|---|---|:-:|
 | `backend/` | `globe-wallet-backend` | Node.js 20+ · Express 5 · TypeScript · PostgreSQL · Redis | Testnet |
 | `frontend/` | `@globe-wallet/frontend` | Next.js 16 (App Router) · React 19 · Tailwind CSS v4 · TanStack Query · Freighter SEP-10 | Testnet |
-| `contract/` | Soroban contracts | Rust · Soroban SDK 21.x | Testnet |
+| `contract/` | Soroban contracts | Rust · Soroban SDK 30 | Testnet |
 | `packages/sdk/` | `@globe-wallet/sdk` | Typed API and contract client (Node, browsers, React Native) | Published workspace package |
 | `packages/types/` | `@stellar-global-wallet/types` | Shared domain types | Workspace package |
 | `packages/i18n/` | `@globe-wallet/i18n` | Typed error/notification message catalogues | Workspace package |
@@ -51,7 +51,7 @@ npm run dev --workspace frontend
 # Soroban contracts
 cd contract && cargo test --workspace
 
-# or the full stack with Docker
+# or Postgres, Redis, demo seed and the API with Docker
 docker compose up --build
 ```
 
@@ -61,6 +61,7 @@ the source of truth for every HTTP route; the typed client is
 
 ## Documentation
 
+- [ARCHITECTURE.md](ARCHITECTURE.md) — components, data flow, deploy topology
 - [Documentation index](docs/README.md)
 - [Architecture overview](docs/architecture/overview.md) — diagrams, API map, contract behaviour, testnet settings, road to mainnet
 - [CI, releases and deployment](docs/operations/ci-release-and-deploy.md)

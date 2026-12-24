@@ -8,6 +8,9 @@ Soroban smart contracts for the GlobeWallet protocol on the Stellar network.
 |---|---|
 | `globe-wallet` | Core wallet registry — asset whitelist, spend limits, admin governance |
 | `token-wrapper` | Allowance-gated token transfers for protocol integrations |
+| `smart-account` | Per-user smart account: M-of-N signers, daily spend policy, guardian recovery, session keys |
+| `passkey-account` | Smart account variant authorised by WebAuthn passkeys |
+| `account-factory` | Deterministic deployment of per-user smart accounts |
 
 ## Stack
 
@@ -15,7 +18,7 @@ Soroban smart contracts for the GlobeWallet protocol on the Stellar network.
 |---|---|
 | Platform | Stellar / Soroban |
 | Language | Rust (`#![no_std]`) |
-| SDK | soroban-sdk 21.x |
+| SDK | soroban-sdk 30 |
 | Build | stellar-cli (>= 25.2) |
 
 ## Getting Started
