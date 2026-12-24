@@ -1,3 +1,4 @@
+import { logSafe } from "../utils/logSafe";
 import type { Response } from "express";
 import type { PaymentExportRecord, StellarService } from "./stellar";
 import { fromStroops } from "../utils/stroops";
@@ -233,7 +234,7 @@ export async function streamTransactionCsv(
     }
     res.end();
   } catch (err) {
-    console.error(`[export] CSV export for ${publicKey} aborted mid-stream: ${err}`);
+    console.error(`[export] CSV export for ${logSafe(publicKey)} aborted mid-stream: ${logSafe(err)}`);
     res.destroy(err instanceof Error ? err : undefined);
   }
 }

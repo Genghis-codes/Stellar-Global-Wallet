@@ -1,3 +1,4 @@
+import { logSafe } from "../utils/logSafe";
 /**
  * Email notification fallback channel (#90).
  *
@@ -50,7 +51,7 @@ export interface EmailProvider {
 class ConsoleEmailProvider implements EmailProvider {
   async send(message: EmailMessage): Promise<void> {
     console.log(
-      `[email-notifier:console] To: ${message.to}\nSubject: ${message.subject}\n\n${message.text}\n`
+      `[email-notifier:console] To: ${logSafe(message.to)}\nSubject: ${logSafe(message.subject)}\n\n${message.text}\n`
     );
   }
 }

@@ -1,3 +1,4 @@
+import { logSafe } from "../../utils/logSafe";
 import * as StellarSdk from "@stellar/stellar-sdk";
 import { HorizonError } from "../../errors/appError";
 import { MemoryCache } from "../cache";
@@ -154,7 +155,7 @@ export class PriceHistoryService {
         page = await page.next();
       }
     } catch (err) {
-      console.error(`[price] trade_aggregations failed for ${assetId(asset)}:`, (err as Error).message);
+      console.error("[price] trade_aggregations failed for %s: %s", logSafe(assetId(asset)), logSafe(err));
       throw new HorizonError("Price history is temporarily unavailable", {
         code: "PRICE_HISTORY_UNAVAILABLE",
         retryable: true,

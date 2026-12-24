@@ -1,3 +1,4 @@
+import { logSafe } from "../utils/logSafe";
 /**
  * Email verification flow (#90).
  *
@@ -137,7 +138,7 @@ export async function sendVerificationEmail(
   });
 
   await getEmailProvider().send({ to: email, subject, text });
-  console.log(`[email-verification] verification email sent to ${email} for account ${account}`);
+  console.log(`[email-verification] verification email sent to ${logSafe(email)} for account ${logSafe(account)}`);
 }
 
 /**

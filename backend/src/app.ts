@@ -365,7 +365,9 @@ export function createApp(
   }
 
   function parseCookies(header: string | undefined): Record<string, string> {
-    const out: Record<string, string> = {};
+    // Null-prototype map: a cookie named __proto__/constructor cannot reach
+    // Object.prototype (CodeQL js/remote-property-injection).
+    const out: Record<string, string> = Object.create(null);
     if (!header) return out;
     for (const part of header.split(";")) {
       const idx = part.indexOf("=");
