@@ -1004,7 +1004,7 @@ export async function startActivityFeedIndexer(stellar: StellarService): Promise
  * Gets the current activity feed indexer metrics for monitoring (#367).
  * The same values are exported in Prometheus format at /metrics.
  */
-export function getActivityFeedMetrics(): { contractId: string | null } & Partial<IndexerPollMetrics> {
+export function getActivityFeedMetrics(): { contractId: string | null } & Partial<Omit<IndexerPollMetrics, "contractId">> {
   const contractId = config.GLOBE_WALLET_CONTRACT_ID ?? null;
   if (!contractId) return { contractId };
   const s = indexerState.get(contractId);

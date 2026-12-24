@@ -161,7 +161,7 @@ export class PgTransactionStore implements TransactionStore {
  * Used instead of Redis when NODE_ENV is not production.
  */
 export class InProcessTransactionPublisher implements TransactionPublisher {
-  private subscribers: Map<string, (data: { hash: string; status: TransactionStatus; details?: any }) => void> = new Map();
+  private subscribers: Map<number, (data: { hash: string; status: TransactionStatus; details?: any }) => void> = new Map();
   private nextSubscriberId = 0;
 
   /**

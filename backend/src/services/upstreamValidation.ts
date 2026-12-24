@@ -458,7 +458,7 @@ export const HorizonAccountSchema = z.custom<StellarSdk.Horizon.AccountResponse>
     const fieldsCheck = HorizonAccountOptionalFieldsSchema.safeParse(candidate);
     if (!fieldsCheck.success) {
       for (const issue of fieldsCheck.error.issues) {
-        ctx.addIssue(issue);
+        ctx.addIssue(issue as z.core.$ZodRawIssue);
       }
       return;
     }
@@ -976,7 +976,7 @@ export const RpcSimulateTransactionSchema = z
 
     if (!result.success) {
       for (const issue of result.error.issues) {
-        ctx.addIssue(issue);
+        ctx.addIssue(issue as z.core.$ZodRawIssue);
       }
     }
   });

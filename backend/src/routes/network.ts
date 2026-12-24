@@ -1,5 +1,5 @@
 import { Router } from "express";
-import { Horizon, SorobanRpc } from "@stellar/stellar-sdk";
+import { Horizon, rpc } from "@stellar/stellar-sdk";
 import { config } from "../config";
 import { MemoryCache } from "../services/cache";
 import { fromStroops } from "../utils/stroops";
@@ -104,7 +104,7 @@ function horizonFeeStats(): FeeStatsFetcher {
 }
 
 function sorobanFeeStats(): SorobanFeeStatsFetcher {
-  const server = new SorobanRpc.Server(config.SOROBAN_RPC_URL, {
+  const server = new rpc.Server(config.SOROBAN_RPC_URL, {
     allowHttp: config.SOROBAN_RPC_URL.startsWith("http://"),
   });
   return () => server.getFeeStats();
