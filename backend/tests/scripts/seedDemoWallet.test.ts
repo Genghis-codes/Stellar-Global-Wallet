@@ -1,7 +1,8 @@
 import {
+  formatSummaryMarkdown,
+  fundAccountWithFriendbot,
   generateDemoAccounts,
   seedDemoWallet,
-  formatSummaryMarkdown,
 } from "../../scripts/seed-demo-wallet";
 
 describe("seedDemoWallet script (issue #85)", () => {
@@ -60,5 +61,14 @@ describe("seedDemoWallet script (issue #85)", () => {
     expect(markdown).toContain(state.accounts.recovery_target.publicKey);
     expect(markdown).toContain("Configured Assets & Daily Limits");
     expect(markdown).toContain("Social Recovery State");
+  });
+
+  it("treats Friendbot failures as non-fatal so compose seeding can finish offline", async () => {
+    const spy = jest.spyOn(global, "fetch").mockRejectedValue(new Error("offline"));
+    try {
+      await expect(fundAccountWithFriendbot("GAAZI4TCR3TY5OJHCTJC2A4QSY6CJWJH5IAJTGKIN2ER7LBNVKOCCWN7")).resolves.toBe(false);
+    } finally {
+      spy.mockRestore();
+    }
   });
 });

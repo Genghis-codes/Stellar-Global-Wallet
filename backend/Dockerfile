@@ -5,7 +5,7 @@
 # @globe-wallet/sdk, the generated contract bindings and
 # @stellar-global-wallet/types from packages/.
 
-FROM node:26-slim AS build
+FROM node:26-slim AS deps
 WORKDIR /app
 
 COPY package.json package-lock.json ./
@@ -16,6 +16,14 @@ RUN npm ci
 # The backend loads the SDK and bindings from their dist/ output.
 RUN npm run build:packages
 
+# Demo-seeding runner (docker-compose `seed` service). It reuses the built
+# workspace dependencies but skips `tsc` so seeding the local stack does not
+# depend on the backend compile step.
+FROM deps AS seed
+COPY backend ./backend
+CMD ["npm", "run", "seed:demo", "--workspace", "backend"]
+
+FROM deps AS build
 COPY backend ./backend
 RUN npm run build --workspace backend
 
