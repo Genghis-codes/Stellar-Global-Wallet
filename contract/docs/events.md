@@ -38,6 +38,7 @@ Every state mutation in `GlobeWallet` emits at least one event with sufficient c
 | `add_allowed_token(admin, token_id)` | `"token_allowed"` | `("token_allowed",)` | `token_id: Address` | Adds token to allowlist for wrapped transfers. |
 | `remove_allowed_token(admin, token_id)` | `"token_disallowed"` | `("token_disallowed",)` | `token_id: Address` | Removes token from allowlist. |
 | `send(user, token_id, to, amount)` | `"send_executed"` | `("send_executed",)` | `(user: Address, token_id: Address, to: Address, amount: i128)` | Emitted when token transfer through wrapper succeeds. |
+| `send_batch(user, token_id, transfers)` | `"batch_executed"` | `("batch_executed",)` | `(user: Address, token_id: Address, count: u32, total: i128)` | Summary of a batch, emitted last (#483). Before it: one `spend_recorded` for `total` and one `send_executed` per transfer. |
 | `set_pauser(admin, pauser)` | `"pauser_set"` | `("pauser_set",)` | `(admin: Address, pauser: Option<Address>)` | Admin sets or clears the emergency pauser (#191). |
 | `pause_sends(caller)` | `"sends_paused"` | `("sends_paused",)` | `(caller: Address, ledger: u32)` | Pauser or admin stops `send`. Not emitted when already paused. |
 | `unpause_sends(admin)` | `"sends_unpaused"` | `("sends_unpaused",)` | `(admin: Address, ledger: u32)` | Admin resumes `send`. Not emitted when not paused. |

@@ -274,39 +274,13 @@ pub struct SendExecutedEvent {
     pub amount: i128,
 }
 
-/// A signed, keeper-executed recurring payment (issue #482). Design:
-/// `docs/design/scheduled-payments.md`.
-///
-/// `runs_left == 0` means no run-count cap. A capped intent is deleted when
-/// its last run executes, so a stored intent never holds `runs_left == 0`
-/// with a cap in force.
+/// One recipient of a [`GlobeWallet::send_batch`] call (issue #483).
 #[contracttype]
 #[derive(Clone, Debug, PartialEq)]
-pub struct PaymentIntent {
-    pub owner: Address,
-    pub token_id: Address,
+pub struct BatchTransfer {
     pub to: Address,
-    /// Per run, in the token's smallest unit.
     pub amount: i128,
-    pub interval_secs: u64,
-    /// Ledger timestamp of the next due run. Anchored to the schedule.
-    pub next_run_at: u64,
-    pub runs_left: u32,
-    /// Lifetime cap including keeper fees.
-    pub max_total: i128,
-    pub spent_total: i128,
-    /// Per run, paid to the executing keeper out of the owner's allowance.
-    pub keeper_fee: i128,
-    /// How late a run may still execute before it is skipped as missed.
-    pub grace_secs: u64,
 }
-
-/// Smallest allowed `interval_secs` for a payment intent: one spend-window
-/// bucket (issue #482).
-pub const MIN_INTENT_INTERVAL_SECS: u64 = 3_600;
-/// Most intents one owner may hold at once, so `intents_of` stays cheap
-/// (issue #482).
-pub const MAX_INTENTS_PER_OWNER: u32 = 20;
 
 /// Current storage layout version (issue #184). See
 /// `docs/design/storage-layout.md`.
@@ -634,17 +608,10 @@ pub enum WalletError {
     /// A grant for this (role, account) is already queued, or the account
     /// already holds the role (issue #377).
     RoleGrantAlreadyPending = 1053,
-    /// `create_intent` got an invalid amount, fee, interval, window, or
-    /// token (issue #482).
-    InvalidIntent = 1054,
-    /// No intent with this id exists, or it is not the caller's (issue #482).
-    IntentNotFound = 1055,
-    /// The intent's next run is still in the future (issue #482).
-    IntentNotDue = 1056,
-    /// The run would take the intent past its `max_total` (issue #482).
-    IntentCapReached = 1057,
-    /// The owner already holds `MAX_INTENTS_PER_OWNER` intents (issue #482).
-    TooManyIntents = 1058,
+    /// `send_batch` was called with an empty `transfers` vector.
+    BatchEmpty = 1054,
+    /// `send_batch`'s `transfers` exceeds [`GlobeWallet::MAX_BATCH_SIZE`].
+    BatchTooLarge = 1055,
 }
 
 // ── Contract ──────────────────────────────────────────────────────────────────
@@ -2189,16 +2156,32 @@ impl GlobeWallet {
         if amount <= 0 {
             return Err(WalletError::InvalidSpendLimit);
         }
+        Self::record_spend_unchecked(&env, &user, &token_id, amount).map(|_| ())
+    }
+
+    /// The limit check and window update behind [`Self::record_spend`],
+    /// [`Self::send`] and [`Self::send_batch`], without authorization.
+    ///
+    /// Callers must have called `user.require_auth()` (once per frame) and
+    /// validated `amount > 0`. Returns the new window total. There is no
+    /// external call between reading and writing `SpendWindow`, so the
+    /// reentrancy proof in `docs/record-spend-reentrancy.md` still holds.
+    fn record_spend_unchecked(
+        env: &Env,
+        user: &Address,
+        token_id: &Address,
+        amount: i128,
+    ) -> Result<i128, WalletError> {
         // A real spend is real wallet activity regardless of whether a
         // limit happens to be configured for this asset (see
         // `bump_instance_ttl`'s doc comment).
-        Self::bump_instance_ttl(&env);
-        Self::promote_matured_spend_limit(&env, &user, &token_id);
-        let limit = Self::effective_limit(&env, &user, &token_id)?;
+        Self::bump_instance_ttl(env);
+        Self::promote_matured_spend_limit(env, user, token_id);
+        let limit = Self::effective_limit(env, user, token_id)?;
         // Always record, limit or not (issue #179): a limit switched on
         // later must see spends made while the token was unlimited.
         let now = env.ledger().timestamp();
-        let mut window = Self::load_spend_window(&env, &user, &token_id, now);
+        let mut window = Self::load_spend_window(env, user, token_id, now);
         let spent = Self::window_total(&window);
         let new_spent = match spent.checked_add(amount) {
             Some(v) => v,
@@ -2224,8 +2207,12 @@ impl GlobeWallet {
         if env.storage().persistent().has(&legacy_key) {
             env.storage().persistent().remove(&legacy_key);
         }
-        emit_event(&env, "spend_recorded", (user, token_id, amount, new_spent, limit));
-        Ok(())
+        emit_event(
+            env,
+            "spend_recorded",
+            (user.clone(), token_id.clone(), amount, new_spent, limit),
+        );
+        Ok(new_spent)
     }
 
     // ── Wiring: globe-wallet <-> token-wrapper ───────────────────────────────────
@@ -2764,289 +2751,119 @@ impl GlobeWallet {
         }
     }
 
-    // ── Scheduled payments (issue #482) ──────────────────────────────────────
-    //
-    // Design: docs/design/scheduled-payments.md. The owner's SAC allowance to
-    // this contract (set client-side with `token.approve`) funds the runs. The
-    // stored intent is the owner's spending decision, so `execute_intent` pulls
-    // with `transfer_from` and the owner doesn't sign each run. Every rule that
-    // limits a run is enforced here, so a keeper can't pay anything the owner
-    // didn't fix at creation: right amount, right recipient, due, within caps.
+    /// Maximum recipients in one [`Self::send_batch`] call. Provisional:
+    /// set from budget measurement (see `docs/design/batched-send.md`,
+    /// "Resource limits") before mainnet use.
+    pub const MAX_BATCH_SIZE: u32 = 20;
 
-    /// Owner: schedule a recurring payment. Returns the new intent id.
+    /// Send `token_id` to every recipient in `transfers`, all-or-nothing
+    /// (issue #483, design: `docs/design/batched-send.md`).
     ///
-    /// `owner` signs once here. The owner must already have approved this
-    /// contract for at least `max_total` on `token_id` at the token level; this
-    /// function does not check that allowance.
+    /// Behaves like one [`Self::send`] per entry, except that `user` is
+    /// authorized once, the spend limit is charged once for the batch total,
+    /// and any failure reverts the whole call.
     ///
-    /// `runs_left == 0` means no run-count cap. `first_run_at` must not be in
-    /// the past, and `keeper_fee` is at most a tenth of `amount`.
+    /// Events, in order: one `spend_recorded` for the total, one
+    /// `send_executed` per transfer, then `batch_executed`.
     ///
     /// # Errors
-    /// * [`WalletError::InvalidIntent`] for a bad amount, fee, interval, grace
-    ///   window, `max_total`, or a token that is not allowlisted.
-    /// * [`WalletError::TooManyIntents`] if `owner` already holds
-    ///   [`MAX_INTENTS_PER_OWNER`] intents.
-    pub fn create_intent(
+    /// * [`WalletError::SendsPaused`] / [`WalletError::ContractPaused`]
+    /// * [`WalletError::TokenNotAllowed`]
+    /// * [`WalletError::BatchEmpty`] — `transfers` is empty.
+    /// * [`WalletError::BatchTooLarge`] — more than [`Self::MAX_BATCH_SIZE`].
+    /// * [`WalletError::InvalidSpendLimit`] — any `amount` is not positive.
+    /// * [`WalletError::SpendOverflow`] — the batch total overflows `i128`,
+    ///   or a limited token's window would overflow.
+    /// * [`WalletError::SpendLimitExceeded`] — the total does not fit in the
+    ///   remaining 24 h limit.
+    /// * [`WalletError::TokenWrapperNotSet`]
+    /// * [`WalletError::TokenTransferFailed`] — any transfer failed, e.g. the
+    ///   allowance does not cover the whole batch.
+    pub fn send_batch(
         env: Env,
-        owner: Address,
+        user: Address,
         token_id: Address,
-        to: Address,
-        amount: i128,
-        interval_secs: u64,
-        first_run_at: u64,
-        runs_left: u32,
-        max_total: i128,
-        keeper_fee: i128,
-        grace_secs: u64,
-    ) -> Result<u64, WalletError> {
-        owner.require_auth();
-        Self::bump_instance_ttl(&env);
-        let now = env.ledger().timestamp();
-        let total = amount.checked_add(keeper_fee).ok_or(WalletError::InvalidIntent)?;
-        if amount <= 0
-            || keeper_fee < 0
-            || keeper_fee > amount / 10
-            || max_total <= 0
-            || max_total < total
-            || interval_secs < MIN_INTENT_INTERVAL_SECS
-            || grace_secs > interval_secs
-            || first_run_at < now
-            || !Self::is_token_allowed(env.clone(), token_id.clone())
-        {
-            return Err(WalletError::InvalidIntent);
-        }
-
-        let owner_key = DataKey::OwnerIntents(owner.clone());
-        let mut owned: Vec<u64> = env.storage().persistent().get(&owner_key).unwrap_or(Vec::new(&env));
-        if owned.len() >= MAX_INTENTS_PER_OWNER {
-            return Err(WalletError::TooManyIntents);
-        }
-
-        let intent_id: u64 = env.storage().instance().get(&DataKey::IntentCounter).unwrap_or(0);
-        let next_id = intent_id.checked_add(1).ok_or(WalletError::InvalidIntent)?;
-        env.storage().instance().set(&DataKey::IntentCounter, &next_id);
-
-        let intent = PaymentIntent {
-            owner: owner.clone(),
-            token_id: token_id.clone(),
-            to: to.clone(),
-            amount,
-            interval_secs,
-            next_run_at: first_run_at,
-            runs_left,
-            max_total,
-            spent_total: 0,
-            keeper_fee,
-            grace_secs,
-        };
-        Self::save_intent(&env, intent_id, &intent);
-        owned.push_back(intent_id);
-        env.storage().persistent().set(&owner_key, &owned);
-        env.storage()
-            .persistent()
-            .extend_ttl(&owner_key, PERSISTENT_TTL_THRESHOLD, PERSISTENT_TTL_EXTEND_TO);
-
-        emit_event(
-            &env,
-            "intent_created",
-            (owner, intent_id, token_id, to, amount, interval_secs, first_run_at),
-        );
-        Ok(intent_id)
-    }
-
-    /// Owner: cancel an intent. A cancelled intent can never execute, because
-    /// `execute_intent` finds nothing. Guardians can't cancel. Works while
-    /// sends are paused, so an owner can always stop a schedule.
-    ///
-    /// # Errors
-    /// * [`WalletError::IntentNotFound`] if the intent doesn't exist or belongs
-    ///   to another owner.
-    pub fn cancel_intent(env: Env, owner: Address, intent_id: u64) -> Result<(), WalletError> {
-        owner.require_auth();
-        Self::bump_instance_ttl(&env);
-        let intent = Self::load_intent(&env, intent_id)?;
-        if intent.owner != owner {
-            return Err(WalletError::IntentNotFound);
-        }
-        env.storage().persistent().remove(&DataKey::Intent(intent_id));
-        Self::remove_owner_intent(&env, &owner, intent_id);
-        emit_event(&env, "intent_cancelled", (owner, intent_id));
-        Ok(())
-    }
-
-    /// Keeper: execute the intent's next run if it is due.
-    ///
-    /// Permissionless; `keeper` signs and receives `keeper_fee` for the run.
-    /// Checks happen in this order, and nothing is written before the cap and
-    /// spend-limit checks pass:
-    ///
-    /// 1. Sends must not be paused ([`WalletError::SendsPaused`]), and the
-    ///    contract must not be paused ([`WalletError::ContractPaused`]).
-    /// 2. The intent exists ([`WalletError::IntentNotFound`]) and its token is
-    ///    still allowlisted ([`WalletError::TokenNotAllowed`]).
-    /// 3. The run is due ([`WalletError::IntentNotDue`]).
-    /// 4. If the run is more than `grace_secs` late, it is **missed**. The
-    ///    schedule moves to the first slot after now, `intent_missed` is
-    ///    emitted, and the call returns `Ok` with no payment. Missed runs are
-    ///    never paid in bulk and don't count against `runs_left`.
-    /// 5. `spent_total + amount + keeper_fee <= max_total`, else
-    ///    [`WalletError::IntentCapReached`].
-    /// 6. The owner's rolling spend limit covers `amount + keeper_fee`, else
-    ///    [`WalletError::SpendLimitExceeded`]. The whole call reverts, so the
-    ///    run stays due until grace runs out.
-    ///
-    /// Then the state is updated, the schedule is anchored to
-    /// `next_run_at += interval_secs` (not to now), and only at the end does
-    /// the contract pull `amount` to `to` and `keeper_fee` to `keeper` with
-    /// `transfer_from` on the owner's allowance.
-    ///
-    /// # Errors
-    /// Any failure reverts the whole call, including the spend-window write.
-    /// A failed transfer returns [`WalletError::TokenTransferFailed`].
-    pub fn execute_intent(env: Env, keeper: Address, intent_id: u64) -> Result<(), WalletError> {
-        keeper.require_auth();
+        transfers: Vec<BatchTransfer>,
+    ) -> Result<(), WalletError> {
+        // 0 & 1. Same pause and allowlist checks, in the same order, as `send`.
         if Self::is_send_paused(env.clone()) {
             return Err(WalletError::SendsPaused);
         }
         if Self::is_paused(env.clone()) {
             return Err(WalletError::ContractPaused);
         }
-        Self::bump_instance_ttl(&env);
-
-        let mut intent = Self::load_intent(&env, intent_id)?;
-        if !Self::is_token_allowed(env.clone(), intent.token_id.clone()) {
+        if !Self::is_token_allowed(env.clone(), token_id.clone()) {
             return Err(WalletError::TokenNotAllowed);
         }
-        let now = env.ledger().timestamp();
-        if now < intent.next_run_at {
-            return Err(WalletError::IntentNotDue);
-        }
-        if now > intent.next_run_at.saturating_add(intent.grace_secs) {
-            // Missed run. `interval_secs >= MIN_INTENT_INTERVAL_SECS`, so the
-            // division is safe.
-            let steps = (now - intent.next_run_at) / intent.interval_secs + 1;
-            intent.next_run_at = intent
-                .next_run_at
-                .saturating_add(steps.saturating_mul(intent.interval_secs));
-            Self::save_intent(&env, intent_id, &intent);
-            emit_event(&env, "intent_missed", (intent_id, intent.next_run_at));
-            return Ok(());
-        }
 
-        let charge = intent
-            .amount
-            .checked_add(intent.keeper_fee)
-            .ok_or(WalletError::SpendOverflow)?;
-        let spent_total = intent
-            .spent_total
-            .checked_add(charge)
-            .ok_or(WalletError::IntentCapReached)?;
-        if spent_total > intent.max_total {
-            return Err(WalletError::IntentCapReached);
+        // 2. Validate the whole batch before any state change or auth.
+        let count = transfers.len();
+        if count == 0 {
+            return Err(WalletError::BatchEmpty);
         }
-        Self::record_spend_unchecked(env.clone(), intent.owner.clone(), intent.token_id.clone(), charge)?;
-
-        // Effects before the transfers below. Each write is also undone if a
-        // transfer fails, because the whole call reverts.
-        let owner = intent.owner.clone();
-        let token_id = intent.token_id.clone();
-        let to = intent.to.clone();
-        let amount = intent.amount;
-        let keeper_fee = intent.keeper_fee;
-        // `runs_left == 0` is uncapped and never decremented. A capped intent
-        // reaching 0 is deleted below, so 0 is never stored for a capped one.
-        let mut completed = false;
-        if intent.runs_left > 0 {
-            intent.runs_left -= 1;
-            completed = intent.runs_left == 0;
+        if count > Self::MAX_BATCH_SIZE {
+            return Err(WalletError::BatchTooLarge);
         }
-        intent.spent_total = spent_total;
-        intent.next_run_at = intent.next_run_at.saturating_add(intent.interval_secs);
-        if completed {
-            env.storage().persistent().remove(&DataKey::Intent(intent_id));
-            Self::remove_owner_intent(&env, &owner, intent_id);
-        } else {
-            Self::save_intent(&env, intent_id, &intent);
-        }
-        emit_event(
-            &env,
-            "intent_executed",
-            (intent_id, keeper.clone(), amount, keeper_fee, intent.next_run_at),
-        );
-        if completed {
-            emit_event(&env, "intent_completed", (owner.clone(), intent_id));
+        let mut total: i128 = 0;
+        for transfer in transfers.iter() {
+            if transfer.amount <= 0 {
+                return Err(WalletError::InvalidSpendLimit);
+            }
+            total = total
+                .checked_add(transfer.amount)
+                .ok_or(WalletError::SpendOverflow)?;
         }
 
-        // Interactions, last.
-        Self::pull_from_owner(&env, &token_id, &owner, &to, amount)?;
-        if keeper_fee > 0 {
-            Self::pull_from_owner(&env, &token_id, &owner, &keeper, keeper_fee)?;
-        }
-        Ok(())
-    }
+        // 3. Authorize `user` once. `record_spend_unchecked` does not
+        //    authorize, so this is the only `require_auth` in this frame.
+        user.require_auth();
 
-    /// Read one payment intent. `None` once it is cancelled or completed.
-    pub fn intent(env: Env, intent_id: u64) -> Option<PaymentIntent> {
-        env.storage().persistent().get(&DataKey::Intent(intent_id))
-    }
+        // 4. Effects: one window update for the whole batch total. If a
+        //    transfer below fails, this write is reverted with it.
+        Self::record_spend_unchecked(&env, &user, &token_id, total)?;
 
-    /// Ids of `owner`'s live intents, at most [`MAX_INTENTS_PER_OWNER`].
-    pub fn intents_of(env: Env, owner: Address) -> Vec<u64> {
-        env.storage()
-            .persistent()
-            .get(&DataKey::OwnerIntents(owner))
-            .unwrap_or(Vec::new(&env))
-    }
+        let wrapper_id: Address = env
+            .storage()
+            .instance()
+            .get(&DataKey::TokenWrapperId)
+            .ok_or(WalletError::TokenWrapperNotSet)?;
+        let wrapper_client = TokenWrapperClient::new(&env, &wrapper_id);
 
-    fn load_intent(env: &Env, intent_id: u64) -> Result<PaymentIntent, WalletError> {
-        env.storage()
-            .persistent()
-            .get::<_, PaymentIntent>(&DataKey::Intent(intent_id))
-            .ok_or(WalletError::IntentNotFound)
-    }
-
-    /// Write an intent and extend its TTL. Used on create and on each
-    /// execution, so an active schedule never archives.
-    fn save_intent(env: &Env, intent_id: u64, intent: &PaymentIntent) {
-        let key = DataKey::Intent(intent_id);
-        env.storage().persistent().set(&key, intent);
-        env.storage()
-            .persistent()
-            .extend_ttl(&key, PERSISTENT_TTL_THRESHOLD, PERSISTENT_TTL_EXTEND_TO);
-    }
-
-    fn remove_owner_intent(env: &Env, owner: &Address, intent_id: u64) {
-        let key = DataKey::OwnerIntents(owner.clone());
-        let owned: Vec<u64> = env.storage().persistent().get(&key).unwrap_or(Vec::new(env));
-        let mut kept: Vec<u64> = Vec::new(env);
-        for id in owned.iter() {
-            if id != intent_id {
-                kept.push_back(id);
+        // 5. Interactions: one token-wrapper transfer per recipient, in order.
+        //    The same reentrancy argument as `send` applies to each call: the
+        //    frame is still on the stack, so no callback can re-enter this
+        //    contract, and all state changes are already written.
+        for transfer in transfers.iter() {
+            match wrapper_client.try_transfer_from(
+                &env.current_contract_address(),
+                &token_id,
+                &user,
+                &transfer.to,
+                &transfer.amount,
+                // No decimals hint: amounts are already in base units.
+                &None,
+            ) {
+                Ok(Ok(())) => emit_event(
+                    &env,
+                    "send_executed",
+                    SendExecutedEvent {
+                        user: user.clone(),
+                        token_id: token_id.clone(),
+                        to: transfer.to,
+                        amount: transfer.amount,
+                    },
+                ),
+                // Same collapse as `send`: any failure reverts the whole call.
+                Ok(Err(_)) | Err(_) => return Err(WalletError::TokenTransferFailed),
             }
         }
-        env.storage().persistent().set(&key, &kept);
-        env.storage()
-            .persistent()
-            .extend_ttl(&key, PERSISTENT_TTL_THRESHOLD, PERSISTENT_TTL_EXTEND_TO);
-    }
 
-    /// Move `amount` of `token_id` from `owner` to `to` on the owner's SAC
-    /// allowance to this contract. The contract is the direct caller, so it
-    /// authorizes itself as `spender`. Any failure becomes
-    /// [`WalletError::TokenTransferFailed`].
-    fn pull_from_owner(
-        env: &Env,
-        token_id: &Address,
-        owner: &Address,
-        to: &Address,
-        amount: i128,
-    ) -> Result<(), WalletError> {
-        let token = soroban_sdk::token::Client::new(env, token_id);
-        match token.try_transfer_from(&env.current_contract_address(), owner, to, &amount) {
-            Ok(Ok(())) => Ok(()),
-            Ok(Err(_)) | Err(_) => Err(WalletError::TokenTransferFailed),
-        }
+        emit_event(
+            &env,
+            "batch_executed",
+            (user, token_id, count, total),
+        );
+        Ok(())
     }
 
     // ── Emergency pause (issue #191) ─────────────────────────────────────────

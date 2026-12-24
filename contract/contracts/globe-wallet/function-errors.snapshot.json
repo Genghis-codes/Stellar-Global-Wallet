@@ -54,6 +54,7 @@
   "revoke_recovery_approval": ["ApprovalNotFound", "NoPendingRecovery", "RecoveryNotConfigured", "Unauthorized"],
   "revoke_role": ["NotInitialized", "Unauthorized"],
   "send": ["ContractPaused", "InvalidSpendLimit", "SendsPaused", "SpendLimitArchived", "SpendLimitExceeded", "SpendOverflow", "TokenNotAllowed", "TokenTransferFailed", "TokenWrapperNotSet"],
+  "send_batch": ["BatchEmpty", "BatchTooLarge", "ContractPaused", "InvalidSpendLimit", "SendsPaused", "SpendLimitArchived", "SpendLimitExceeded", "SpendOverflow", "TokenNotAllowed", "TokenTransferFailed", "TokenWrapperNotSet"],
   "set_pauser": ["NotInitialized", "Unauthorized"],
   "set_recovery_config": ["InvalidRecoveryThreshold", "NotEnoughGuardians", "NotInitialized", "RecoveryAlreadyPending", "RecoveryDelayTooShort", "Unauthorized"],
   "set_spend_limit": ["InvalidSpendLimit", "SpendLimitExceeded"],

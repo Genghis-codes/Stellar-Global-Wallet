@@ -1,6 +1,6 @@
 import * as StellarSdk from "@stellar/stellar-sdk";
 import { HorizonError } from "../../errors/appError";
-import { TtlCache } from "../ttlCache";
+import { MemoryCache } from "../cache";
 import { PriceAsset, assetId, toSdkAsset } from "./types";
 import { UsdQuoteAsset, isUsdQuoteAsset } from "./usdQuote";
 
@@ -85,7 +85,7 @@ export function downsample(
 
 /** Historical USD price series from Horizon `/trade_aggregations` vs USDC. */
 export class PriceHistoryService {
-  private readonly cache = new TtlCache<PriceHistory>(MINUTE);
+  private readonly cache = new MemoryCache<PriceHistory>(MINUTE);
   private readonly quote: StellarSdk.Asset;
 
   constructor(

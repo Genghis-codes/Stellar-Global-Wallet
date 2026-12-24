@@ -49,12 +49,6 @@
   "NoPendingGuardianChange": 1048,
   "GuardianChangeNotReady": 1049,
   "RecoveryCancelNotAllowed": 1050,
-  "NoPendingRoleGrant": 1051,
-  "RoleGrantNotReady": 1052,
-  "RoleGrantAlreadyPending": 1053,
-  "InvalidIntent": 1054,
-  "IntentNotFound": 1055,
-  "IntentNotDue": 1056,
-  "IntentCapReached": 1057,
-  "TooManyIntents": 1058
+  "BatchEmpty": 1054,
+  "BatchTooLarge": 1055
 }

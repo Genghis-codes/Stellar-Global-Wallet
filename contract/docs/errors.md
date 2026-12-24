@@ -125,9 +125,6 @@ If any new variant is added to `pub enum WalletError` in Rust without a correspo
 | 1051 | `NoPendingRoleGrant` | `NO_PENDING_ROLE_GRANT` |
 | 1052 | `RoleGrantNotReady` | `ROLE_GRANT_NOT_READY` |
 | 1053 | `RoleGrantAlreadyPending` | `ROLE_GRANT_ALREADY_PENDING` |
-| 1054 | `InvalidIntent` | `INVALID_INTENT` |
-| 1055 | `IntentNotFound` | `INTENT_NOT_FOUND` |
-| 1056 | `IntentNotDue` | `INTENT_NOT_DUE` |
-| 1057 | `IntentCapReached` | `INTENT_CAP_REACHED` |
-| 1058 | `TooManyIntents` | `TOO_MANY_INTENTS` |
+| 1054 | `BatchEmpty` | `BATCH_EMPTY` |
+| 1055 | `BatchTooLarge` | `BATCH_TOO_LARGE` |
 <!-- END GENERATED ERROR CODES -->

@@ -32,87 +32,15 @@ import {
   memoTextMessage,
 } from "@globe-wallet/sdk";
 import * as StellarSdk from "@stellar/stellar-sdk";
-import { withAccountContext } from "../db";
-import {
-  claimIdempotencyKey,
-  commitIdempotencyResult,
-  releaseIdempotencyKey,
-  requestFingerprint,
-} from "../services/idempotency";
+import { buildSep7PayUri, parseSep7PayUri } from "../services/wallet/sep7";
+import { runIdempotentSubmission } from "../services/wallet/idempotentSubmission";
 import { shutdownManager } from "../services/shutdown";
 import { createClientSigningRouter } from "./clientSigning";
 
-const SEP7_PAY_PREFIX = "web+stellar:pay?";
-
-interface Sep7PayFields {
-  destination: string;
-  amount?: string;
-  asset_code?: string;
-  asset_issuer?: string;
-  memo?: string;
-  memo_type?: string;
-  origin_domain?: string;
-  signature?: string;
-}
-
-function buildSep7PayUri(fields: Sep7PayFields): string {
-  const params = new URLSearchParams();
-  params.set("destination", fields.destination);
-  if (fields.amount !== undefined) params.set("amount", fields.amount);
-  if (fields.asset_code !== undefined) params.set("asset_code", fields.asset_code);
-  if (fields.asset_issuer !== undefined) params.set("asset_issuer", fields.asset_issuer);
-  if (fields.memo !== undefined) {
-    params.set("memo", fields.memo);
-    params.set("memo_type", fields.memo_type ?? "MEMO_TEXT");
-  }
-  if (fields.origin_domain !== undefined) params.set("origin_domain", fields.origin_domain);
-  if (fields.signature !== undefined) params.set("signature", fields.signature);
-  return SEP7_PAY_PREFIX + params.toString();
-}
-
-function parseSep7PayUri(uri: string): { fields: Sep7PayFields; warnings: string[] } {
-  const warnings: string[] = [];
-  if (!uri.startsWith(SEP7_PAY_PREFIX)) {
-    throw new Error("URI must start with web+stellar:pay?");
-  }
-  const query = uri.slice(SEP7_PAY_PREFIX.length);
-  const params = new URLSearchParams(query);
-  const fields: Sep7PayFields = { destination: params.get("destination") ?? "" };
-  const amount = params.get("amount");
-  if (amount !== null) fields.amount = amount;
-  const assetCode = params.get("asset_code");
-  if (assetCode !== null) fields.asset_code = assetCode;
-  const assetIssuer = params.get("asset_issuer");
-  if (assetIssuer !== null) fields.asset_issuer = assetIssuer;
-  const memo = params.get("memo");
-  if (memo !== null) fields.memo = memo;
-  const memoType = params.get("memo_type");
-  if (memoType !== null) fields.memo_type = memoType;
-  const originDomain = params.get("origin_domain");
-  if (originDomain !== null) fields.origin_domain = originDomain;
-  const signature = params.get("signature");
-  if (signature !== null) fields.signature = signature;
-
-  if (!fields.destination) {
-    warnings.push("Missing destination");
-  } else if (!isGAddress(fields.destination)) {
-    warnings.push("Destination is not a valid Stellar address");
-  }
-  if (fields.amount !== undefined && !/^\d+(\.\d{1,7})?$/.test(fields.amount)) {
-    warnings.push("Amount must be a decimal string with at most 7 decimal places");
-  }
-  if (fields.asset_code !== undefined && fields.asset_code !== "XLM" && !fields.asset_issuer) {
-    warnings.push("asset_issuer is required for non-native assets");
-  }
-  if (fields.asset_issuer !== undefined && !isGAddress(fields.asset_issuer)) {
-    warnings.push("asset_issuer is not a valid Stellar address");
-  }
-  if (fields.memo !== undefined && !isValidMemoText(fields.memo)) {
-    warnings.push(memoTextMessage);
-  }
-  return { fields, warnings };
-}
-
+/**
+ * Validate, run the idempotent submission and respond with `{ hash, successful }`.
+ * The key/fingerprint rules live in services/wallet/idempotentSubmission.
+ */
 async function handleIdempotentRequest(
   req: Request,
   res: Response,
@@ -122,79 +50,11 @@ async function handleIdempotentRequest(
 ) {
   try {
     assertValidRequest(req);
-    const idempotencyKey: string | undefined = req.body.idempotencyKey;
-    let sourcePublicKey: string | undefined;
-    let fingerprint: string | undefined;
-
-    if (idempotencyKey && secretKey) {
-      const keypair = StellarSdk.Keypair.fromSecret(secretKey);
-      sourcePublicKey = keypair.publicKey();
-      // Bind the key to the request body so the same key cannot be reused
-      // for a different payload (#198 — request fingerprint).
-      fingerprint = requestFingerprint(req.body);
-      const ownerKey = sourcePublicKey;
-      const fp = fingerprint;
-
-      const claim = await withAccountContext(ownerKey, (tx) =>
-        claimIdempotencyKey(ownerKey, idempotencyKey, fp, tx)
-      );
-
-      if (claim.status === "hit") {
-        res.json({ hash: claim.result.hash, successful: claim.result.successful });
-        return;
-      }
-      if (claim.status === "conflict") {
-        next(
-          new AppError(
-            "This idempotency key was already used for a different request body. Use a new key.",
-            { code: "IDEMPOTENCY_KEY_REUSED", status: 422, retryable: false }
-          )
-        );
-        return;
-      }
-      if (claim.status === "in-flight") {
-        next(
-          new AppError("This request is still being processed. Retry in a moment.", {
-            code: "IDEMPOTENCY_KEY_IN_FLIGHT",
-            status: 409,
-            retryable: true,
-          })
-        );
-        return;
-      }
-      // claim.status === "claimed" — fall through to execute.
-    }
-
-    let result: { hash: string; successful: boolean };
-    try {
-      result = await execute();
-    } catch (execErr) {
-      // Release the sentinel so the client can retry with the same key.
-      if (sourcePublicKey && idempotencyKey) {
-        const ownerKey = sourcePublicKey;
-        await withAccountContext(ownerKey, (tx) =>
-          releaseIdempotencyKey(ownerKey, idempotencyKey, tx)
-        );
-      }
-      throw execErr;
-    }
-
-    if (sourcePublicKey && idempotencyKey && fingerprint) {
-      const ownerKey = sourcePublicKey;
-      const fp = fingerprint;
-      await withAccountContext(ownerKey, (tx) =>
-        commitIdempotencyResult(
-          ownerKey,
-          idempotencyKey,
-          fp,
-          result.hash,
-          result.successful,
-          tx
-        )
-      );
-    }
-
-    res.json({ hash: result.hash, successful: result.successful });
+    const result = await runIdempotentSubmission(
+      { idempotencyKey: req.body.idempotencyKey, secretKey, body: req.body },
+      execute
+    );
+    res.json(result);
   } catch (err) {
     next(err);
   }
