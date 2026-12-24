@@ -5,7 +5,7 @@
 # @globe-wallet/sdk, the generated contract bindings and
 # @stellar-global-wallet/types from packages/.
 
-FROM node:26-slim AS deps
+FROM node:22-slim@sha256:c88745c2d38bc82ba20d2bdfdb18423b1d2b8968dbcfc6dbae140044ed14b31e AS deps
 WORKDIR /app
 
 COPY package.json package-lock.json ./
@@ -27,7 +27,7 @@ FROM deps AS build
 COPY backend ./backend
 RUN npm run build --workspace backend
 
-FROM node:26-slim AS runtime
+FROM node:22-slim@sha256:c88745c2d38bc82ba20d2bdfdb18423b1d2b8968dbcfc6dbae140044ed14b31e AS runtime
 WORKDIR /app
 ENV NODE_ENV=production
 

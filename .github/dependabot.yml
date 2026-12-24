@@ -1,5 +1,7 @@
-# Dependabot keeps dependencies patched. Security updates are raised as
-# soon as an advisory is published; version updates run weekly.
+# Dependency-update tool for this repo: Dependabot (only). Do not add Renovate.
+# Security updates are raised as soon as an advisory is published; version
+# updates run weekly. GitHub Actions are pinned to commit SHAs and Docker base
+# images to digests; Dependabot bumps both the SHA/digest and the tag comment.
 version: 2
 updates:
   - package-ecosystem: npm
@@ -37,3 +39,8 @@ updates:
       interval: weekly
       day: monday
     labels: [dependencies, docker]
+    ignore:
+      # Node is unified on the 22 LTS line across CI, .nvmrc, engines and the
+      # image (see .github/TOOLCHAIN.md). Move all of them together.
+      - dependency-name: node
+        update-types: ["version-update:semver-major"]
