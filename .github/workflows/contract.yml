@@ -114,12 +114,8 @@ jobs:
         with:
           targets: wasm32v1-none
 
-      - name: Install system libraries for stellar-cli
-        run: sudo apt-get update && sudo apt-get install -y libdbus-1-dev libudev-dev pkg-config
-
-      # soroban-sdk 29 can only be built for wasm by stellar-cli >= 30.
-      - name: Install Stellar CLI
-        run: cargo install --locked stellar-cli --version 30.1.0
+      - name: Install stellar-cli
+        uses: ./.github/actions/setup-stellar-cli
 
       - name: Build and report WASM sizes
         run: ./scripts/wasm-size.sh
