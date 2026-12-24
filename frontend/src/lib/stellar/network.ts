@@ -23,7 +23,3 @@ export function networkFromPassphrase(passphrase: string): StellarNetwork | null
   const entry = Object.entries(NETWORK_PASSPHRASES).find(([, value]) => value === passphrase);
   return entry ? (entry[0] as StellarNetwork) : null;
 }
-
-export function isTestNetwork(network: StellarNetwork = env.network): boolean {
-  return network !== "mainnet";
-}

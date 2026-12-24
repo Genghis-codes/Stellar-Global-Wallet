@@ -239,15 +239,6 @@ export function PlusIcon(props: IconProps) {
   );
 }
 
-export function BellIcon(props: IconProps) {
-  return (
-    <svg {...base(props)}>
-      <path d="M6 16V11a6 6 0 1 1 12 0v5l2 2H4l2-2Z" />
-      <path d="M10 21h4" />
-    </svg>
-  );
-}
-
 export function CameraIcon(props: IconProps) {
   return (
     <svg {...base(props)}>

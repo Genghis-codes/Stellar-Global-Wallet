@@ -1,6 +1,5 @@
 import { SECONDS_PER_LEDGER, formatDuration, ledgersToMs, msUntil } from "@/lib/countdown";
 import type { RecoveryState } from "@/lib/api/endpoints/contract";
-import type { RecoveryConfig as RecoveryConfigView } from "@/lib/api/endpoints/contract";
 
 /**
  * Social-recovery lifecycle of the globe-wallet contract, turned into a
@@ -242,15 +241,4 @@ export function parseRecoveryConfig(
     return { field: "delay", error: `Enter a delay from 0 to ${MAX_RECOVERY_DELAY_HOURS} hours.` };
   }
   return { threshold, delayInLedgers: Math.round((hours * 3600) / SECONDS_PER_LEDGER) };
-}
-
-/**
- * Convert a RecoveryConfigInput to RecoveryConfigView.
- * This is the contract-compatible type with delay in ledgers.
- */
-export function toRecoveryConfig(input: RecoveryConfigInput): RecoveryConfigView {
-  return {
-    threshold: input.threshold,
-    delayInLedgers: input.delayInLedgers,
-  };
 }

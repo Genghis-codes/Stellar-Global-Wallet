@@ -70,8 +70,6 @@ export interface AssetMetadata {
   status: AssetMetadataStatus;
 }
 
-export const MAX_ASSET_SEARCH_LIMIT = 50;
-
 export function assetsApi(client: ApiClient) {
   return {
     verified(signal?: AbortSignal) {

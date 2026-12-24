@@ -15,14 +15,6 @@ export function usePendingTxs(accountId: string | null | undefined) {
   });
 }
 
-export function usePendingTx(accountId: string, id: string | null | undefined) {
-  return useQuery({
-    queryKey: queryKeys.pendingTxs.detail(accountId, id ?? ""),
-    queryFn: ({ signal }) => api.pendingTxs.get(id!, signal),
-    enabled: Boolean(id),
-  });
-}
-
 /** Store the updated row in the detail cache and refresh the list. */
 function useApplyPendingTx(accountId: string) {
   const queryClient = useQueryClient();

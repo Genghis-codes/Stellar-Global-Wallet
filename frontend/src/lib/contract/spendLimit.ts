@@ -14,8 +14,6 @@ import { fromStroops, isValidAmount, toStroops } from "@/lib/stellar/amount";
  *   (`SpendLimitExceeded`).
  */
 
-export const SPEND_LIMIT_INCREASE_DELAY_MS = 24 * 60 * 60 * 1000;
-
 export type SpendLimitChange = "decrease" | "increase" | "noop";
 
 /** How the contract will treat moving from `current` to `next` (both stroops; 0 = unlimited). */

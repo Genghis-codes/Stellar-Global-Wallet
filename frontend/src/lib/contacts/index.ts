@@ -334,22 +334,6 @@ export async function syncContacts(
   return { contacts: merged, pushed, pulled: remote.length, failed };
 }
 
-/** Delete a contact locally and on the backend. Local deletion always succeeds. */
-export async function deleteContactSynced(
-  account: string,
-  id: string,
-  api: ContactsApi,
-  storage: ContactStorage | null = defaultStorage(),
-): Promise<Contact[]> {
-  const remaining = removeContact(account, id, storage);
-  try {
-    await api.remove(account, id);
-  } catch {
-    // The contact is gone locally; the next sync will not resurrect it.
-  }
-  return remaining;
-}
-
 /** Case-insensitive match on name, address, memo and note. */
 export function searchContacts(contacts: Contact[], query: string): Contact[] {
   const q = query.trim().toLowerCase();
@@ -368,24 +352,6 @@ export function findContact(contacts: Contact[], address: string | undefined, me
 
 export function exportContacts(contacts: Contact[]): string {
   return JSON.stringify({ version: EXPORT_VERSION, contacts }, null, 2);
-}
-
-/** Save a contact locally and push it to the backend when a client is given. */
-export async function saveContactSynced(
-  account: string,
-  input: ContactInput,
-  api: ContactsApi,
-  id?: string,
-  storage: ContactStorage | null = defaultStorage(),
-  now: Date = new Date(),
-): Promise<Contact> {
-  const saved = saveContact(account, input, id, storage, now);
-  try {
-    await api.upsert(account, saved);
-  } catch {
-    // Keep the local copy; the next sync retries the push.
-  }
-  return saved;
 }
 
 export interface ImportResult {
