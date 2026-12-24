@@ -62,6 +62,11 @@ limit, and a subsequent one-unit spend is rejected. If the second call read a
 stale value and overwrote the first write, that final spend would incorrectly
 succeed.
 
+`send_batch` (#483) does not hit this case: it calls `record_spend_unchecked`
+once, with the batch total, after a single `require_auth`. That helper is the
+authorization-free body of `record_spend`, and `send` and `send_batch` also
+use it. A change to the helper therefore changes all three paths.
+
 ## Guidance for future changes
 
 Keep the interval from reading `DailySpent` through writing the replacement
