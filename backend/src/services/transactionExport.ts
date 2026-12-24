@@ -1,7 +1,7 @@
 import type { Response } from "express";
 import type { PaymentExportRecord, StellarService } from "./stellar";
 import { fromStroops } from "../utils/stroops";
-import { NotFoundError } from "../errors/appError";
+import { AppError, NotFoundError } from "../errors/appError";
 
 /**
  * #62 — CSV statement export of an account's payment history.
@@ -25,6 +25,36 @@ export const CSV_COLUMNS = [
 
 /** Longest range a single export may cover. */
 export const MAX_EXPORT_RANGE_MS = 366 * 24 * 60 * 60 * 1000;
+
+/**
+ * Resolve the export window from optional ISO-8601 `from`/`to` values.
+ * `to` defaults to `now`; `from` defaults to 365 days before `to`.
+ * Throws a 400 AppError when the window is inverted or exceeds MAX_EXPORT_RANGE_MS.
+ */
+export function resolveExportRange(
+  query: { from?: string; to?: string },
+  now: Date = new Date()
+): { from: Date; to: Date } {
+  const to = query.to ? new Date(query.to) : now;
+  const from = query.from
+    ? new Date(query.from)
+    : new Date(to.getTime() - 365 * 24 * 60 * 60 * 1000);
+
+  if (from.getTime() > to.getTime()) {
+    throw new AppError("from must be before to", {
+      code: "INVALID_EXPORT_RANGE",
+      status: 400,
+    });
+  }
+  if (to.getTime() - from.getTime() > MAX_EXPORT_RANGE_MS) {
+    throw new AppError("Export range must not exceed 1 year", {
+      code: "EXPORT_RANGE_TOO_LARGE",
+      status: 400,
+      details: { maxRangeDays: 366 },
+    });
+  }
+  return { from, to };
+}
 
 export type CsvRow = Record<(typeof CSV_COLUMNS)[number], string>;
 
