@@ -11,9 +11,9 @@ account. Live incoming-payment notifications are the key "magic moment" of a
 wallet dashboard.
 
 For the shared event envelope and payload shapes see
-[`docs/realtime-event-schema.md`](./realtime-event-schema.md).
+[`docs/realtime/realtime-event-schema.md`](./realtime-event-schema.md).
 For the transaction-status stream see
-[`docs/sse-tx-status-stream.md`](./sse-tx-status-stream.md).
+[`docs/realtime/sse-tx-status-stream.md`](./sse-tx-status-stream.md).
 
 ---
 
@@ -183,7 +183,7 @@ subscribe<PaymentReceivedEvent>(
 controller.abort();
 ```
 
-See [`docs/sdk-sse-subscribe.md`](./sdk-sse-subscribe.md) for the full
+See [`docs/realtime/sdk-sse-subscribe.md`](./sdk-sse-subscribe.md) for the full
 SDK API and reconnect behaviour.
 
 ---

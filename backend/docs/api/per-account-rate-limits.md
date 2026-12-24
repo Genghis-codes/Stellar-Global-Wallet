@@ -13,7 +13,7 @@ This change adds a **second rate limiter**, applied after `jwtAuth`,
 that keys on `req.user.sub` with differentiated budgets per operation class.
 
 For the existing IP-based limiter and client backoff guidance see
-[`docs/rate-limits.md`](./rate-limits.md).
+[`docs/api/rate-limits.md`](./rate-limits.md).
 
 ---
 
@@ -35,7 +35,7 @@ For the existing IP-based limiter and client backoff guidance see
 | **Submits** | `POST /wallet/submit`, `POST /wallet/send` | 20 req | 15 min |
 
 Values are tunable via environment variables - see
-[`docs/environments.md`](./environments.md).
+[`docs/operations/environments.md`](../operations/environments.md).
 
 ---
 
@@ -74,7 +74,7 @@ deployments.
 When `LOCK_BACKEND=redis`, the per-account limiter switches to the
 `rate-limit-redis` store so all backend instances share a single counter per
 account. The Redis connection reuses the same client already configured for
-distributed locks (see [`docs/concurrency.md`](./concurrency.md)).
+distributed locks (see [`docs/operations/concurrency.md`](../operations/concurrency.md)).
 
 ```
 LOCK_BACKEND=redis

@@ -1,11 +1,11 @@
 # Chaos Testing: Horizon, Soroban RPC, Postgres, and Redis Failures
 
 **GitHub issue:** [#234](https://github.com/Genghis-codes/Stellar-Global-Wallet/issues/234)  
-**Nightly CI workflow:** [`.github/workflows/chaos-nightly.yml`](../../.github/workflows/chaos-nightly.yml)  
-**Toxiproxy config:** [`chaos/toxiproxy.json`](../../chaos/toxiproxy.json)  
+**Nightly CI workflow:** [`.github/workflows/chaos-nightly.yml`](../../../.github/workflows/chaos-nightly.yml)  
+**Toxiproxy config:** [`chaos/toxiproxy.json`](../../../chaos/toxiproxy.json)  
 **Suites:**
-- Hermetic real-TCP PR suite (runs in `npm test`): [`backend/tests/chaos/chaosResilience.test.ts`](../tests/chaos/chaosResilience.test.ts)
-- Live Docker + Toxiproxy suite (runs nightly & via `npm run test:chaos`): [`backend/tests/chaos/toxiproxyChaos.test.ts`](../tests/chaos/toxiproxyChaos.test.ts)
+- Hermetic real-TCP PR suite (runs in `npm test`): [`backend/tests/chaos/chaosResilience.test.ts`](../../tests/chaos/chaosResilience.test.ts)
+- Live Docker + Toxiproxy suite (runs nightly & via `npm run test:chaos`): [`backend/tests/chaos/toxiproxyChaos.test.ts`](../../tests/chaos/toxiproxyChaos.test.ts)
 
 ---
 
@@ -42,7 +42,7 @@ flowchart LR
 
 ## Scenarios & Explicit Pass Criteria
 
-Every chaos scenario asserts all of the following universal pass criteria via [`chaosAssertions.ts`](../tests/chaos/chaosAssertions.ts):
+Every chaos scenario asserts all of the following universal pass criteria via [`chaosAssertions.ts`](../../tests/chaos/chaosAssertions.ts):
 
 - **Shared Error Envelope:** Non-2xx responses conform to `{ error: { code, message, retryable? } }` where `code` is registered in `ERROR_CODES` (`backend/src/errors/codes.ts`).
 - **Zero Secret / Internal Leakage:** Error payloads never contain stack traces (`at ...`), `postgresql://` or `redis://` URLs, Stellar secret seeds (`S...`), or internal host:port strings.
@@ -88,7 +88,7 @@ docker compose --profile local --profile chaos down -v
 
 ## Nightly CI Reporting, Flaky-Scenario Tracking, and Regression Issues
 
-The nightly workflow ([`.github/workflows/chaos-nightly.yml`](../../.github/workflows/chaos-nightly.yml)) runs the live Toxiproxy suite and turns the raw Jest output into reviewable signal:
+The nightly workflow ([`.github/workflows/chaos-nightly.yml`](../../../.github/workflows/chaos-nightly.yml)) runs the live Toxiproxy suite and turns the raw Jest output into reviewable signal:
 
 ### Job summary
 

@@ -137,7 +137,7 @@ the WASM hash alongside the contract ID:
 
 ## References
 
-- Deployment manifest: [`contract/deployments/testnet.json`](../contract/deployments/testnet.json)
-- Deploy script: [`contract/scripts/deploy.sh`](../contract/scripts/deploy.sh)
+- Deployment manifest: [`contract/deployments/testnet.json`](../../contract/deployments/testnet.json)
+- Deploy script: [`contract/scripts/deploy.sh`](../../contract/scripts/deploy.sh)
 - [Sigstore cosign](https://github.com/sigstore/cosign)
 - [Soroban contract deployment docs](https://developers.stellar.org/docs/build/smart-contracts/getting-started/deploy-to-testnet)

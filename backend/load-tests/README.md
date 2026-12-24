@@ -2,7 +2,7 @@
 
 Load tests for the read endpoints the frontend dashboard will poll most:
 account overview, balances, and activity-feed history. See
-[`docs/performance.md`](../docs/performance.md) for why these specific
+[`docs/operations/performance.md`](../docs/operations/performance.md) for why these specific
 endpoints and how to record a baseline.
 
 ## Prerequisites

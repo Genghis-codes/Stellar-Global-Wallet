@@ -60,7 +60,7 @@ const wrap = (fn: Handler) => (req: Request, res: Response, next: NextFunction) 
 
 /**
  * Price routes (#55, #56, #57). Public and unauthenticated: prices are the
- * same for every caller and carry no account data. See docs/prices.md.
+ * same for every caller and carry no account data. See docs/api/prices.md.
  */
 export function createPriceRouter(prices: PriceService, history: PriceHistoryService): Router {
   const router = Router();

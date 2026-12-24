@@ -28,7 +28,7 @@ rejects the transaction with `GlobalCapExceeded` if adding the requested amount
 would breach the cap.
 
 The global accumulator uses the same hourly-bucket rolling window as per-user
-spend limits (see [spend-limits.md](specs/spend-limits.md)), so the cap applies
+spend limits (see [spend-limits.md](../specs/spend-limits.md)), so the cap applies
 to any 24-hour window, not a calendar day.
 
 ```
@@ -124,6 +124,6 @@ The admin dashboard additionally shows pending timelock proposals and their
 
 ## References
 
-- Contract: [`contract/contracts/globe-wallet/src/lib.rs`](../contract/contracts/globe-wallet/src/lib.rs)
-- Related: [Spend Limits UX Spec](specs/spend-limits.md)
+- Contract: [`contract/contracts/globe-wallet/src/lib.rs`](../../contract/contracts/globe-wallet/src/lib.rs)
+- Related: [Spend Limits UX Spec](../specs/spend-limits.md)
 - Related: [Issue #239 — Mainnet launch checklist](https://github.com/Genghis-codes/Stellar-Global-Wallet/issues/239)

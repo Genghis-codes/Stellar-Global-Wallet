@@ -71,7 +71,7 @@ export function translateSubmissionError(err: unknown, sourcePublicKey: string):
           "number changed between read and submission (tx_bad_seq). This request's " +
           "funds were NOT moved. This should be rare with in-process locking enabled " +
           "— if you're seeing it repeatedly, check whether more than one instance of " +
-          "this service is running without LOCK_BACKEND=redis (see docs/concurrency.md). " +
+          "this service is running without LOCK_BACKEND=redis (see docs/operations/concurrency.md). " +
           "Safe to retry.",
         resultCodes
       );

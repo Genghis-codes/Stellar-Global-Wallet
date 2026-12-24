@@ -1,10 +1,10 @@
 # Hermetic Local Quickstart E2E Suite (Contract + Backend + SDK)
 
 **GitHub issue:** [#232](https://github.com/Genghis-codes/Stellar-Global-Wallet/issues/232)  
-**CI workflow:** [`.github/workflows/e2e-local.yml`](../../.github/workflows/e2e-local.yml)  
+**CI workflow:** [`.github/workflows/e2e-local.yml`](../../../.github/workflows/e2e-local.yml)  
 **Suites:**
-- Live quickstart container suite: [`backend/tests/e2e/localQuickstart.test.ts`](../tests/e2e/localQuickstart.test.ts) (`npm run test:e2e:local`)
-- Fast loopback PR harness: [`backend/tests/integration/localE2eFlow.test.ts`](../tests/integration/localE2eFlow.test.ts) (runs in standard `npm test`)
+- Live quickstart container suite: [`backend/tests/e2e/localQuickstart.test.ts`](../../tests/e2e/localQuickstart.test.ts) (`npm run test:e2e:local`)
+- Fast loopback PR harness: [`backend/tests/integration/localE2eFlow.test.ts`](../../tests/integration/localE2eFlow.test.ts) (runs in standard `npm test`)
 
 ---
 
@@ -74,4 +74,4 @@ docker compose --profile local down -v
 
 ## Failure Artifacts
 
-Whenever a test fails, [`E2eArtifactRecorder`](../tests/e2e/helpers/e2eArtifacts.ts) writes redacted JSON and Markdown diagnostic timelines to `backend/artifacts/e2e/` (automatically redacting Ed25519 secret seeds `S...`, Bearer JWTs, and sensitive header keys). In CI, `.github/workflows/e2e-local.yml` additionally captures `stellar-quickstart`, `postgres`, and `redis` container logs plus `contract/deployments/local.json` and uploads them as `e2e-local-failure-artifacts` on failure.
+Whenever a test fails, [`E2eArtifactRecorder`](../../tests/e2e/helpers/e2eArtifacts.ts) writes redacted JSON and Markdown diagnostic timelines to `backend/artifacts/e2e/` (automatically redacting Ed25519 secret seeds `S...`, Bearer JWTs, and sensitive header keys). In CI, `.github/workflows/e2e-local.yml` additionally captures `stellar-quickstart`, `postgres`, and `redis` container logs plus `contract/deployments/local.json` and uploads them as `e2e-local-failure-artifacts` on failure.

@@ -61,7 +61,7 @@ describe("documentation consolidation (#477)", () => {
         forbidden: [/There is no web frontend/i, /`HACKMD\.md`/],
       },
       {
-        file: "backend/docs/rate-limits.md",
+        file: "backend/docs/api/rate-limits.md",
         forbidden: [
           /does not have a client SDK package/i,
           /frontend\/` and\s+`mobile\/` are not started/i,

@@ -3,7 +3,11 @@
 Express + TypeScript API for the Stellar Global Wallet.
 
 Design notes live in [`docs/design/README.md`](docs/design/README.md), indexed
-with their implementation status.
+with their implementation status. Other backend docs are grouped under
+[`docs/`](docs/): `api/` (endpoints, pagination, rate limits, errors),
+`realtime/` (SSE and event streams), `stellar/` (Horizon, Soroban, signing,
+submission), `security/` (auth, RLS, CSP, authz matrix), `testing/` (chaos,
+local E2E) and `operations/` (environments, performance, concurrency).
 
 Tracing is configured via environment variables:
 

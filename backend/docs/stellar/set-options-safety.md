@@ -5,7 +5,7 @@ Tracking issue: #249. Status: **proposed**.
 ## Current state
 
 There is no `setOptions` builder on `main` (`src/services/setOptions.ts` does
-not exist). [`StellarService.getAccountThresholds`](../src/services/stellar.ts)
+not exist). [`StellarService.getAccountThresholds`](../../src/services/stellar.ts)
 already returns an account's thresholds and signers, which is the input the
 simulation below needs. This doc defines the rules any setOptions builder
 must enforce before it returns XDR.
@@ -78,7 +78,7 @@ show them and get an explicit confirmation before signing.
 Add a `SetOptionsError extends AppError` in `src/errors/` with a
 `code: SetOptionsErrorCode` union of the codes above, and export the union so
 frontend packages can switch on it exhaustively. Document the codes in
-[`openapi-errors.yaml`](openapi-errors.yaml).
+[`openapi-errors.yaml`](../openapi-errors.yaml).
 
 ## Test plan
 

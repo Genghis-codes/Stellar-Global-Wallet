@@ -151,7 +151,7 @@ validated config.
 
 - [ ] Add `ENABLE_DEV_ROUTES` and `DEPLOY_ENV` to `src/config.ts`,
       `.env.example` and `render.yaml`.
-- [ ] Add a "Dev routes" row to [`environments.md`](../environments.md)
+- [ ] Add a "Dev routes" row to [`environments.md`](../operations/environments.md)
       showing where each one is enabled (local: opt-in, preview: on,
       production: impossible).
 - [ ] Mark `/api/v1/dev/*` in `openapi.yaml` with

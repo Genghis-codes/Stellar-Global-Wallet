@@ -3,7 +3,7 @@
 All price routes are public (no auth) and return USD values as decimal
 **strings**. Assets are identified as `XLM` (or `native`) or `CODE:ISSUER`
 — a bare code such as `USDC` is rejected, because codes are not unique on
-Stellar. Full schemas: [`openapi-prices-assets.yaml`](./openapi-prices-assets.yaml).
+Stellar. Full schemas: [`openapi-prices-assets.yaml`](../openapi-prices-assets.yaml).
 
 ## Spot price — `GET /api/v1/price/:asset`
 

@@ -9,7 +9,7 @@ name: E2E Testnet Nightly
 # It also carries the next-protocol readiness job (#286): a weekly run of the
 # contract workspace against the next soroban-sdk and the e2e suite against
 # the quickstart `future`/next image, so protocol upgrades surface early.
-# See docs/protocol-upgrade-checklist.md for the upgrade process.
+# See docs/operations/protocol-upgrade-checklist.md for the upgrade process.
 
 on:
   schedule:
@@ -306,7 +306,7 @@ jobs:
               `Run: ${context.serverUrl}/${context.repo.owner}/${context.repo.repo}/actions/runs/${context.runId}`,
               '',
               'This is an early warning that a protocol/SDK bump breaks the contract or e2e suite.',
-              'Follow docs/protocol-upgrade-checklist.md and record the breaking change there.',
+              'Follow docs/operations/protocol-upgrade-checklist.md and record the breaking change there.',
             ].join('\n');
             const existing = await github.rest.issues.listForRepo({
               owner: context.repo.owner,

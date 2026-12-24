@@ -11,7 +11,7 @@ that pushes `pending -> success | failed` transitions to the caller, then
 closes once a terminal state is reached or 60 seconds elapse.
 
 For the shared event envelope and payload shapes see
-[`docs/realtime-event-schema.md`](./realtime-event-schema.md).
+[`docs/realtime/realtime-event-schema.md`](./realtime-event-schema.md).
 
 ---
 
@@ -142,7 +142,7 @@ subscribe("stream/tx/" + txHash, (event) => {
 }, { signal: controller.signal });
 ```
 
-See [`docs/sdk-sse-subscribe.md`](./sdk-sse-subscribe.md) for the full SDK
+See [`docs/realtime/sdk-sse-subscribe.md`](./sdk-sse-subscribe.md) for the full SDK
 API and reconnect behaviour.
 
 ---

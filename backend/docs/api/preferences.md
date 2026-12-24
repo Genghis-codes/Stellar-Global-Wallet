@@ -5,7 +5,7 @@ Tracking issue: #250. Status: **proposed**.
 ## Current state
 
 - `GET` / `PUT /api/v1/account/:publicKey/preferences` live in
-  [`src/routes/account.ts`](../src/routes/account.ts) (not a separate
+  [`src/routes/account.ts`](../../src/routes/account.ts) (not a separate
   `preferences.ts`).
 - Allowed fields (strict zod schema): `currency`, `language`, `hiddenAssets`,
   `notifications.{email,push,payments}`.

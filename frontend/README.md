@@ -84,4 +84,4 @@ typecheck, test and build for this workspace.
 ## Contributing
 
 Folder layout, naming and how to add pages, API modules and hooks are in
-[ARCHITECTURE.md](ARCHITECTURE.md).
+[ARCHITECTURE.md](docs/ARCHITECTURE.md).

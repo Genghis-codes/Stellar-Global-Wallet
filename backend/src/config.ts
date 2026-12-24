@@ -292,7 +292,7 @@ const envSchema = z.object({
   // "in-process" serializes concurrent submissions for the same source
   // account within a single Node process only. Running more than one
   // instance of this API requires "redis" (using REDIS_URL below) to get
-  // the same guarantee across instances — see docs/concurrency.md.
+  // the same guarantee across instances — see docs/operations/concurrency.md.
   LOCK_BACKEND: z.enum(["in-process", "redis"]).default("in-process"),
 
   // #292 — channel account pool for high-throughput sponsored submissions.
@@ -409,7 +409,7 @@ const envSchema = z.object({
   // determines which X-Forwarded-For entry Express treats as the real
   // client IP, which is what express-rate-limit keys its per-IP buckets on.
   //
-  // Must match the ACTUAL deployment topology — docs/concurrency.md already
+  // Must match the ACTUAL deployment topology — docs/operations/concurrency.md already
   // documents this service running as "multiple processes, containers, or
   // pods behind a load balancer" (the reason RedisAccountLock exists), so a
   // value of 0 (no trust proxy set) is almost certainly wrong in production
@@ -499,7 +499,7 @@ const envSchema = z.object({
   WEB_AUTH_DOMAIN: z.string().min(1).default("globewallet.app"),
 
   // Fiat conversion for transaction history (see services/fx.ts and
-  // docs/transaction-history.md). Rates move slowly, so cache for an hour.
+  // docs/api/transaction-history.md). Rates move slowly, so cache for an hour.
   FX_API_URL: z.string().url().default("https://open.er-api.com/v6/latest/USD"),
   FX_CACHE_TTL_MS: z.coerce.number().int().positive().default(60 * 60 * 1000),
   // Comma-separated list of currencies to snapshot for historical conversions.

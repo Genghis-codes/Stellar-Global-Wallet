@@ -6,7 +6,7 @@ import { describeAccountLockContract } from "./accountLockContract";
 const REDIS_URL = process.env.REDIS_URL_TEST ?? "redis://localhost:6379";
 
 // Runs against a real local Redis (redis-server on localhost:6379): this is
-// the backend that closes the multi-instance gap (docs/concurrency.md), so
+// the backend that closes the multi-instance gap (docs/operations/concurrency.md), so
 // the shared contract is exercised for real rather than mocked. Two
 // connections stand in for two API instances.
 describe("RedisAccountLock (real Redis)", () => {

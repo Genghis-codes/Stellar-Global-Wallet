@@ -8,7 +8,7 @@ import { metrics } from "../metrics";
  * `sendPayment` must run at most one in-flight submission per source
  * account at a time. Both backends (`InProcessAccountLock`,
  * `RedisAccountLock`) share this base class and therefore the exact same
- * semantics (issue #197, docs/concurrency.md):
+ * semantics (issue #197, docs/operations/concurrency.md):
  *
  * - **Lease (TTL).** A holder owns the lock for `ttlMs`. While `withLock`'s
  *   callback runs the lease is extended every `renewIntervalMs`; a holder

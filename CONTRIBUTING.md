@@ -43,10 +43,10 @@ The API is described by the OpenAPI 3.1 spec in
 - **Read the API from its contract**, not from guessing at routes:
   [`backend/openapi.yaml`](backend/openapi.yaml) and
   [`packages/sdk/README.md`](packages/sdk/README.md) list every route and
-  client method, [`backend/docs/error-examples.md`](backend/docs/error-examples.md)
+  client method, [`backend/docs/api/error-examples.md`](backend/docs/api/error-examples.md)
   and [`backend/docs/openapi-errors.yaml`](backend/docs/openapi-errors.yaml)
   give you a real example body for every error status, and
-  [`backend/docs/rate-limits.md`](backend/docs/rate-limits.md) covers
+  [`backend/docs/api/rate-limits.md`](backend/docs/api/rate-limits.md) covers
   request limits and backoff.
 - **Run the real API against testnet locally** rather than waiting for a
   mock: `npm ci && npm run build:packages && cp backend/.env.example backend/.env && npm run dev --workspace backend` (from the repo root)

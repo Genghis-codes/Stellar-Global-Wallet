@@ -4,11 +4,11 @@
 
 | Scope | Limit | Window | Where configured |
 |---|---|---|---|
-| Every route (including `/health`) | 100 requests | 15 minutes, per client IP | [`src/app.ts`](../src/app.ts) |
-| `POST /api/v1/auth/login` specifically | 10 requests | 15 minutes, per client IP, **on top of** the global limit above | [`src/routes/auth.ts`](../src/routes/auth.ts) |
+| Every route (including `/health`) | 100 requests | 15 minutes, per client IP | [`src/app.ts`](../../src/app.ts) |
+| `POST /api/v1/auth/login` specifically | 10 requests | 15 minutes, per client IP, **on top of** the global limit above | [`src/routes/auth.ts`](../../src/routes/auth.ts) |
 
 Both limiters key on client IP as resolved by Express's `trust proxy`
-setting (`TRUST_PROXY_HOPS` — see [`docs/concurrency.md`](./concurrency.md)
+setting (`TRUST_PROXY_HOPS` — see [`docs/operations/concurrency.md`](../operations/concurrency.md)
 and issue #90). Behind a misconfigured number of proxy hops, unrelated
 clients can be pooled into one bucket or a client can spoof its way out of
 one — this is a deployment-topology concern, not something a client-side
@@ -33,7 +33,7 @@ when it's present, since it's the value the server actually intends for
 backoff.
 
 The response body on `429` follows the same error envelope as every other
-error (see [`docs/error-examples.md`](./error-examples.md)):
+error (see [`docs/api/error-examples.md`](./error-examples.md)):
 
 ```json
 { "code": "LOGIN_RATE_LIMITED", "error": "Too many login attempts, please try again later" }
@@ -64,10 +64,10 @@ itself as that signal today.)
 
 ## SDK
 
-The typed client is published from [`packages/sdk`](../../packages/sdk/README.md)
+The typed client is published from [`packages/sdk`](../../../packages/sdk/README.md)
 and documents the same retry guidance; the HTTP contract itself is defined in
-[`backend/openapi.yaml`](../openapi.yaml). This document remains the canonical
+[`backend/openapi.yaml`](../../openapi.yaml). This document remains the canonical
 reference for rate-limit behaviour, and the root
-[`CONTRIBUTING.md`](../../CONTRIBUTING.md) points frontend contributors here.
+[`CONTRIBUTING.md`](../../../CONTRIBUTING.md) points frontend contributors here.
 The web app lives in `frontend/` (see the root
-[`README.md`](../../README.md#architecture)); the mobile app is still planned.
+[`README.md`](../../../README.md#architecture)); the mobile app is still planned.

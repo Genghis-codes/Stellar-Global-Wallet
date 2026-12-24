@@ -31,7 +31,7 @@ import { amountMessage, isValidMemoText, isValidStellarAmount, memoTextMessage }
 const MAX_SIGNED_XDR_LENGTH = 64 * 1024;
 
 /**
- * Non-custodial wallet endpoints (docs/client-signing.md): the server builds
+ * Non-custodial wallet endpoints (docs/stellar/client-signing.md): the server builds
  * an unsigned transaction, the client signs it with its own wallet, and the
  * server submits the signed envelope. None of these routes accepts a secret
  * key — `rejectUnknownBodyFields` turns one away with a 400.

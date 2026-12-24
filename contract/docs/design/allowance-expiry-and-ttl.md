@@ -140,7 +140,7 @@ test ledger's `max_entry_ttl` explicitly.
 
 ## Docs to update when this lands
 
-* [`contract/README.md`](../../README.md), token-wrapper section: one
+* [`contract/docs/GUIDE.md`](../GUIDE.md), token-wrapper section: one
   paragraph stating "allowance validity is `expiry_ledger`; storage TTL is
   clamped to the network max and kept alive by use and the keeper".
 * Doc comments on `approve`, `transfer_from`, `extend_allowance_ttl`.

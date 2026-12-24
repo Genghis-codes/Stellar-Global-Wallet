@@ -2,7 +2,7 @@
 
 Covers `GET /api/v1/account/:publicKey/history` (#59, #61),
 `GET /api/v1/transactions/:hash` (#60) and `?currency=` on price routes (#58).
-Full request/response schemas are in [openapi.yaml](./openapi.yaml).
+Full request/response schemas are in [openapi.yaml](../openapi.yaml).
 
 ## History items (#59)
 

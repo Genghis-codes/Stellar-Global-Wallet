@@ -15,9 +15,9 @@ report, or runbook) before launch proceeds.
 
 ### Security
 
-- [ ] System-wide threat model reviewed and signed off by two maintainers (see [threat-model.md](threat-model.md), #238).
-- [ ] Exhaustive route authorization matrix passing in CI with zero unclassified routes (see [backend/docs/security/authz-matrix.md](../backend/docs/security/authz-matrix.md), #233).
-- [ ] Nightly Toxiproxy chaos suite passing across Horizon, Soroban RPC, Postgres, and Redis (see [backend/docs/chaos-testing.md](../backend/docs/chaos-testing.md), #234).
+- [ ] System-wide threat model reviewed and signed off by two maintainers (see [threat-model.md](../security/threat-model.md), #238).
+- [ ] Exhaustive route authorization matrix passing in CI with zero unclassified routes (see [backend/docs/security/authz-matrix.md](../../backend/docs/security/authz-matrix.md), #233).
+- [ ] Nightly Toxiproxy chaos suite passing across Horizon, Soroban RPC, Postgres, and Redis (see [backend/docs/testing/chaos-testing.md](../../backend/docs/testing/chaos-testing.md), #234).
 - [ ] Independent smart-contract audit completed; all critical and high findings
       resolved or accepted with documented rationale.
 - [ ] Bug bounty program live for at least 4 weeks on testnet before mainnet
@@ -35,9 +35,9 @@ report, or runbook) before launch proceeds.
 - [ ] Reproducible build verified (see [reproducible-contract-builds.md](reproducible-contract-builds.md)):
       on-chain WASM hash matches signed release manifest.
 - [ ] Global value-at-risk caps configured for guarded launch (see
-      [global-value-at-risk-caps.md](global-value-at-risk-caps.md)).
+      [global-value-at-risk-caps.md](../security/global-value-at-risk-caps.md)).
 - [ ] Recovery proposal expiry deployed and tested (see
-      [recovery-proposal-expiry.md](recovery-proposal-expiry.md)).
+      [recovery-proposal-expiry.md](../architecture/recovery-proposal-expiry.md)).
 - [ ] All contract state changes emit events.
 - [ ] Contract deployed with `--wasm-hash` verified against CI artifact.
 - [ ] `contract/deployments/mainnet.json` committed with contract ID, WASM hash,
@@ -48,7 +48,7 @@ report, or runbook) before launch proceeds.
 - [ ] Mainnet environment variables set in deployment platform (Render /
       `render.yaml` mainnet service); no testnet passphrase or horizon URL.
 - [ ] `assertNetworkConfigurationMatches()` passes on mainnet boot (see
-      [network-safety.md](network-safety.md)).
+      [network-safety.md](../security/network-safety.md)).
 - [ ] Redis and Postgres provisioned for mainnet; network-scoped key prefixes
       confirmed (`orbit-wal:mainnet:...`).
 - [ ] Database migrations applied to mainnet schema; rollback migration tested
@@ -190,11 +190,11 @@ If a critical issue is found within the first 48 hours of public launch:
 
 ## References
 
-- Deployment manifest: [`contract/deployments/testnet.json`](../contract/deployments/testnet.json)
-- Render config: [`render.yaml`](../render.yaml)
-- [Network safety](network-safety.md)
+- Deployment manifest: [`contract/deployments/testnet.json`](../../contract/deployments/testnet.json)
+- Render config: [`render.yaml`](../../render.yaml)
+- [Network safety](../security/network-safety.md)
 - [Reproducible contract builds](reproducible-contract-builds.md)
-- [Global value-at-risk caps](global-value-at-risk-caps.md)
-- [Recovery proposal expiry](recovery-proposal-expiry.md)
+- [Global value-at-risk caps](../security/global-value-at-risk-caps.md)
+- [Recovery proposal expiry](../architecture/recovery-proposal-expiry.md)
 - [Observability and tracing](observability-tracing.md)
 - [SLIs and SLOs](slis-and-slos.md)

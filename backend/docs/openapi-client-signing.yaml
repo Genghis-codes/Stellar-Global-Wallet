@@ -1,6 +1,6 @@
 # OpenAPI 3.1 entries for the non-custodial build/submit routes (#1, #2, #3,
 # #4). Like openapi-prices-assets.yaml this is a fragment, written to be
-# merged into the full spec once #15 lands. See docs/client-signing.md for
+# merged into the full spec once #15 lands. See docs/stellar/client-signing.md for
 # the flow these routes implement: the server builds an unsigned transaction,
 # the client signs it in its own wallet, the server submits it.
 #

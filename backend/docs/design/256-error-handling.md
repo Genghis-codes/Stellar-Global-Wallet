@@ -3,7 +3,7 @@
 **Status:** proposed · **Size:** L · **Touches:** `src/middleware/errorHandler.ts`,
 `src/errors/appError.ts`, `src/services/stellarErrors.ts`,
 `src/services/sorobanErrors.ts`, `src/services/stellar.ts`,
-`docs/error-examples.md`, `docs/openapi-errors.yaml`, `packages/sdk`
+`docs/api/error-examples.md`, `docs/openapi-errors.yaml`, `packages/sdk`
 
 ## Problem
 
@@ -25,7 +25,7 @@ by every route, but what goes *into* it is not controlled.
 
 ### Retryable is inconsistent
 
-`retryable` is only set on some classes, and `docs/error-examples.md`
+`retryable` is only set on some classes, and `docs/api/error-examples.md`
 documents that its absence means "not evaluated". Clients therefore have to
 special-case status codes. In particular:
 
@@ -168,7 +168,7 @@ No persistence changes. Additions to types:
 
 ## Docs and SDK
 
-- `docs/error-examples.md`: new `requestId` and always-present `retryable`
+- `docs/api/error-examples.md`: new `requestId` and always-present `retryable`
   fields, the code table, and retry guidance for `SUBMISSION_OUTCOME_UNKNOWN`.
 - `docs/openapi-errors.yaml`: schema gains `requestId` and the `code` enum;
   add a 504 example.

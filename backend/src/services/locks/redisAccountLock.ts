@@ -93,7 +93,7 @@ export class RedisChannelLease {
 /**
  * Cross-process account lock backed by a single Redis instance: SET NX PX
  * with token-checked release and extension, plus a fencing counter. Not the
- * multi-node Redlock algorithm — see docs/concurrency.md.
+ * multi-node Redlock algorithm — see docs/operations/concurrency.md.
  *
  * Fails closed: if Redis can't be reached the acquisition throws
  * `LockUnavailableError` (503) and the callback never runs.

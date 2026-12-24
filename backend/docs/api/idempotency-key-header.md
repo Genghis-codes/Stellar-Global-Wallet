@@ -131,7 +131,7 @@ so the storage layer (`idempotency_keys` table) requires no schema changes.
 | `IDEMPOTENCY_KEY_CONFLICT` | `400` | Header and body key present but different |
 
 All other idempotency error codes (`IDEMPOTENCY_REPLAY_MISMATCH`, etc.)
-are unchanged - see [`docs/error-examples.md`](./error-examples.md).
+are unchanged - see [`docs/api/error-examples.md`](./error-examples.md).
 
 ---
 

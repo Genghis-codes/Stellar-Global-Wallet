@@ -2,7 +2,7 @@
 
 **Status:** partially implemented · **Size:** L · **Touches:** `src/services/sorobanCache.ts`,
 `src/services/soroban.ts`, new `src/services/cache/`, `src/config.ts`,
-`docs/performance.md`
+`docs/operations/performance.md`
 
 **Landed so far:** `src/services/cache/` provides `MemoryCache` (replaces
 `ttlCache.ts`) and `createRedisCache(namespace)` (replaces `jsonCache.ts`).
@@ -178,7 +178,7 @@ Use a fake clock and an in-memory Redis fake (or `ioredis-mock`). There are no r
 
 ## Docs
 
-`docs/performance.md`: a cache section covering namespaces, TTLs, SWR policy
+`docs/operations/performance.md`: a cache section covering namespaces, TTLs, SWR policy
 per call site, metrics names and invalidation guarantees. Update the
 `sorobanCache.ts` header comment.
 

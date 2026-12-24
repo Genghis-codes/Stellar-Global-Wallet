@@ -4,14 +4,14 @@ Tracking issue: #248. Status: **proposed**.
 
 ## Current state
 
-- The `pending_txs` table exists ([`src/db.ts`](../src/db.ts)): `account`,
+- The `pending_txs` table exists ([`src/db.ts`](../../src/db.ts)): `account`,
   `xdr`, `required_weight`, `collected_signers` (JSONB), `created_by`,
   `expires_at`, `status`.
 - `app.ts` mounts `createPendingTxRouter` at `/api/v1/pending-txs`, but
   `src/routes/pendingTx.ts` (and the `pendingTxs` service) are **not present on
   `main`** — that import needs to be restored or removed before this work
   lands.
-- [`StellarService.submitWithAdditionalSignatures`](../src/services/stellar.ts)
+- [`StellarService.submitWithAdditionalSignatures`](../../src/services/stellar.ts)
   adds signatures from secret keys; nothing checks that the envelope a
   co-signer signs is the one that was created, or that a signature comes from a
   current signer.
@@ -92,8 +92,8 @@ minute over the `pending_txs_expires_at_idx` index. Expired rows are kept for
 
 When a pending tx is created, and again on each signature, notify every signer
 in the snapshot who hasn't signed yet using the existing push
-([`pushSender.ts`](../src/services/pushSender.ts)) and email
-([`emailNotifier.ts`](../src/services/emailNotifier.ts)) channels. Notifications
+([`pushSender.ts`](../../src/services/pushSender.ts)) and email
+([`emailNotifier.ts`](../../src/services/emailNotifier.ts)) channels. Notifications
 carry the pending-tx id, account, a short operation summary and the expiry
 time — never the XDR. When the tx reaches `ready`, `submitted`, `failed` or
 `expired`, notify the creator and all signers once.

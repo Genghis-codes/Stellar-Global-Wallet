@@ -137,5 +137,5 @@ stateDiagram-v2
 
 ## References
 
-- Contract: [`contract/contracts/globe-wallet/src/lib.rs`](../contract/contracts/globe-wallet/src/lib.rs)
+- Contract: [`contract/contracts/globe-wallet/src/lib.rs`](../../contract/contracts/globe-wallet/src/lib.rs)
 - [Soroban auth and multi-sig patterns](https://developers.stellar.org/docs/build/smart-contracts/example-contracts/auth)

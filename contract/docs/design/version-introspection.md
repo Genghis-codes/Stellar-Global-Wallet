@@ -15,7 +15,7 @@ Version signals that exist today, none of which answers "what can I call?":
 * `EVENT_VERSION` (event schema, issue #192)
 * `storage_layout()` (storage schema, issue #184)
 * the backend's `X-API-Version` (HTTP API, see
-  [`backend/docs/versioning.md`](../../../backend/docs/versioning.md))
+  [`backend/docs/api/versioning.md`](../../../backend/docs/api/versioning.md))
 
 ## Design
 
@@ -174,9 +174,9 @@ that the version bump matches the change.
 
 ## Docs to update when this lands
 
-* [`contract/README.md`](../../README.md): `version()` / `features()` in the
+* [`contract/docs/GUIDE.md`](../GUIDE.md): `version()` / `features()` in the
   function list, and the feature-name table.
-* [`backend/docs/versioning.md`](../../../backend/docs/versioning.md): a
+* [`backend/docs/api/versioning.md`](../../../backend/docs/api/versioning.md): a
   short section on how the contract version relates to the API version
   (independent; the API reports the contract's version).
 * [`packages/sdk/README.md`](../../../packages/sdk/README.md): compatibility

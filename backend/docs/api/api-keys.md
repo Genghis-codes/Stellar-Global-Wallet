@@ -5,16 +5,16 @@ behaviour; the "Current state" section describes what ships today.
 
 ## Current state
 
-- One shared secret, `API_KEY` in [`src/config.ts`](../src/config.ts), compared
-  in constant time by [`src/middleware/apiKeyAuth.ts`](../src/middleware/apiKeyAuth.ts).
+- One shared secret, `API_KEY` in [`src/config.ts`](../../src/config.ts), compared
+  in constant time by [`src/middleware/apiKeyAuth.ts`](../../src/middleware/apiKeyAuth.ts).
 - The only route that accepts it is `POST /api/v1/auth/login`
-  ([`src/routes/auth.ts`](../src/routes/auth.ts)), which exchanges it for a JWT
+  ([`src/routes/auth.ts`](../../src/routes/auth.ts)), which exchanges it for a JWT
   with the fixed subject `api-key-user`. Every caller shares that identity.
 - No scopes: whoever holds the key can call every JWT-protected route.
 - Rotation means changing `API_KEY` and restarting, which invalidates every
   client at the same moment.
 - `keypair_audit_log.api_key_hash` already stores a SHA-256 of the key
-  ([`src/services/auditLog.ts`](../src/services/auditLog.ts)), but there is no
+  ([`src/services/auditLog.ts`](../../src/services/auditLog.ts)), but there is no
   key table.
 
 ## Key format

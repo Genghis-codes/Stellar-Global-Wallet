@@ -174,7 +174,7 @@ also adds variants.
 
 ## Docs to update when this lands
 
-* [`contract/README.md`](../../README.md): add `send_batch` to the function
+* [`contract/docs/GUIDE.md`](../GUIDE.md): add `send_batch` to the function
   list, plus one line under "Spend Limit Logic": "a batch is charged as one
   spend of its total".
 * [`docs/specs/spend-limits.md`](../../../docs/specs/spend-limits.md): the

@@ -4,7 +4,7 @@
 describes the target design for `src/middleware/deprecated.ts` and the
 routes that use it. Update the status line in the PR that ships it.
 
-Related: [`versioning.md`](../versioning.md), which defines the 6-month
+Related: [`versioning.md`](../api/versioning.md), which defines the 6-month
 deprecation window. This document makes that policy enforceable.
 
 ## Current state
@@ -20,14 +20,14 @@ These are the current call sites:
 
 | Route | Where | Replacement |
 |---|---|---|
-| `POST /api/v1/wallet/send` | `src/routes/wallet.ts` | client-side signing ([`client-signing.md`](../client-signing.md)) |
+| `POST /api/v1/wallet/send` | `src/routes/wallet.ts` | client-side signing ([`client-signing.md`](../stellar/client-signing.md)) |
 | `POST /api/v1/wallet/fee-bump` | same | same |
 | `POST /api/v1/wallet/path-payment-strict-send` | same | same |
 | `POST /api/v1/wallet/path-payment-strict-receive` | same | same |
 | `POST /api/v1/wallet/partial-transaction` | same | same |
 | `POST /api/v1/wallet/keypair` | same | same |
 | `POST /api/v1/contract/wallet/spend` | `src/routes/contract.ts` | same |
-| `apiKeyAuth` on `POST /api/v1/auth/login` | `src/middleware/apiKeyAuth.ts` | JWT / Bearer ([`auth.md`](../auth.md)) |
+| `apiKeyAuth` on `POST /api/v1/auth/login` | `src/middleware/apiKeyAuth.ts` | JWT / Bearer ([`auth.md`](../security/auth.md)) |
 
 ### Gaps
 
@@ -111,7 +111,7 @@ to these rules:
 
 | Condition | CI result |
 |---|---|
-| `sunsetAt` is less than 6 months after `deprecatedAt` | **fail** (breaks [`versioning.md`](../versioning.md)) |
+| `sunsetAt` is less than 6 months after `deprecatedAt` | **fail** (breaks [`versioning.md`](../api/versioning.md)) |
 | `sunsetAt` is within 30 days | **warn**, and print the removal checklist below |
 | `sunsetAt` has passed and the route is still mounted | **fail** |
 | A registry entry has no matching `deprecated: true` operation in `openapi.yaml` | **fail** |
@@ -186,7 +186,7 @@ instances.
 - [ ] Fill in the registry with real `deprecatedAt` dates, taken from the
       git history of each `deprecated()` call. Keep `2027-01-01` as the
       sunset, unless that breaks the 6-month rule.
-- [ ] Update [`versioning.md`](../versioning.md): "Deprecated endpoints
+- [ ] Update [`versioning.md`](../api/versioning.md): "Deprecated endpoints
       **must** return `Deprecation` and `Sunset` headers … see
       `src/deprecations.ts`".
 - [ ] In `openapi.yaml`, add `deprecated: true` and `x-sunset` to each

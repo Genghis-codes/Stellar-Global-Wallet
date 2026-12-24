@@ -223,7 +223,7 @@ New `WalletError` variants at the next free codes (coordinate with #245):
 
 ## Docs to update when this lands
 
-* [`contract/README.md`](../../README.md): function list, plus a "Recurring
+* [`contract/docs/GUIDE.md`](../GUIDE.md): function list, plus a "Recurring
   payments" section summarising the model and the SAC-approve step.
 * [`docs/specs/spend-limits.md`](../../../docs/specs/spend-limits.md):
   scheduled payments and keeper fees count against the limit.

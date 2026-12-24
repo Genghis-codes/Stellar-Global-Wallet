@@ -14,8 +14,8 @@ to hide or de-emphasize noise — not proof of abuse.
 | `memo_url` | The transaction memo contains a URL (`http://`, `https://`, or a bare `www.` host) — a common phishing pattern ("claim your reward at ..."). | n/a |
 | `unknown_asset` | The payment's asset is not native XLM and not on the verified-asset allow-list. | Curated list in `data/verified-assets.<network>.json` ([verified-assets.md](./verified-assets.md)) plus `VERIFIED_ASSETS` additions |
 
-Implementation: [`src/services/paymentFlags.ts`](../src/services/paymentFlags.ts).
-Wired into [`StellarService.getPaymentHistory`](../src/services/stellar.ts).
+Implementation: [`src/services/paymentFlags.ts`](../../src/services/paymentFlags.ts).
+Wired into [`StellarService.getPaymentHistory`](../../src/services/stellar.ts).
 
 ## Known limitations
 

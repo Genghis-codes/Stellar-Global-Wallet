@@ -7,7 +7,7 @@
  * It is not a statement about the asset's value or safety.
  *
  * The reviewed list lives in data/verified-assets.<network>.json (see
- * docs/verified-assets.md). Operators extend it per environment with
+ * docs/api/verified-assets.md). Operators extend it per environment with
  * `VERIFIED_ASSETS` (comma-separated CODE:ISSUER),
  * the same variable the activity feed's `unknown_asset` flag reads, so both
  * features always agree on what "verified" means.

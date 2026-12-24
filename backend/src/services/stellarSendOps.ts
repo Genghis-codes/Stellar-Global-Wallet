@@ -120,7 +120,7 @@ export async function sendPayment(
   // bare Horizon tx_bad_seq. Serializing per source account here — load
   // account, build, sign, submit as one atomic unit of work — means each
   // submission always starts from the sequence number left behind by the
-  // previous one instead of a stale read. See docs/concurrency.md for
+  // previous one instead of a stale read. See docs/operations/concurrency.md for
   // why this only holds within a single process and what closes the gap
   // across multiple instances.
   return submitWithSeqRetry(

@@ -81,17 +81,17 @@ endpoints, not a fixed list:
   through this API.
 - **`connect-src` → Soroban RPC** (`SOROBAN_RPC_URL`): same reasoning, for
   contract simulation/reads against the deployed `GLOBE_WALLET_CONTRACT_ID`
-  (see `docs/soroban-integration.md`).
+  (see `docs/stellar/soroban-integration.md`).
 - **`connect-src` → this API's own origin**: every `/api/v1/*` call.
 - **`connect-src` → WalletConnect relays**: if/when the web app integrates
   [Stellar Wallets Kit](https://stellarwalletskit.dev/) or another
   WalletConnect-based signer so users can sign with Lobstr/xBull/etc.
   instead of handing a raw secret key to this backend (see
-  `docs/security-model.md`'s "future migration path toward client-side
+  `docs/security/security-model.md`'s "future migration path toward client-side
   signing") — the relay is where the wallet and dApp exchange signed
   payloads over a websocket.
 - **No `unsafe-inline`, nonces instead**: the two secret-key-handling
-  threats documented in `docs/security-model.md` (process memory exposure,
+  threats documented in `docs/security/security-model.md` (process memory exposure,
   accidental logging) are about the backend; this is the equivalent
   decision for the frontend — inline scripts/styles are exactly the
   injection vector CSP exists to close, so the app's build must emit a
@@ -131,5 +131,5 @@ This document can drift from the real deployed policy the moment either
 changes independently. Treat it as the source of truth and update it
 *before* changing the policy. `config.ts`'s `GLOBE_WALLET_CONTRACT_ID`,
 `HORIZON_URL`, and `SOROBAN_RPC_URL` comments already point back to the
-docs that must stay consistent with them (`docs/concurrency.md`,
-`docs/soroban-integration.md`) — this file joins that set.
+docs that must stay consistent with them (`docs/operations/concurrency.md`,
+`docs/stellar/soroban-integration.md`) — this file joins that set.

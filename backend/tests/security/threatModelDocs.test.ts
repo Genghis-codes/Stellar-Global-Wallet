@@ -3,14 +3,14 @@ import path from "node:path";
 
 /**
  * Executable integrity check for the system-wide threat model (#238).
- * Ensures docs/threat-model.md stays complete (STRIDE across all 4 system
+ * Ensures docs/security/threat-model.md stays complete (STRIDE across all 4 system
  * layers, Mermaid DFDs, threat-to-issue mapping, all 4 key-compromise
  * playbooks, and two-maintainer review table) and that every repository
  * file path it references exists on disk (no silent doc drift).
  */
 describe("System threat model documentation integrity (#238)", () => {
   const repoRoot = path.resolve(__dirname, "../../..");
-  const threatModelPath = path.join(repoRoot, "docs/threat-model.md");
+  const threatModelPath = path.join(repoRoot, "docs/security/threat-model.md");
   const content = fs.readFileSync(threatModelPath, "utf8");
 
   it("includes Mermaid data flow diagrams covering architecture, signing, auth, and governance", () => {
