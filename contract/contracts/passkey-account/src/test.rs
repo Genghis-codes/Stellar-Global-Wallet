@@ -16,7 +16,7 @@ use soroban_sdk::{
     testutils::{Address as _, Ledger},
     Address, IntoVal,
 };
-use std::{format, string::String, vec::Vec as StdVec};
+use std::{borrow::ToOwned, format, string::String, vec::Vec as StdVec};
 
 /// Tiny SHA-256 through the Soroban host so the test needs no extra crate.
 mod sha2_shim {
@@ -104,10 +104,10 @@ const UP_UV: u8 = FLAG_USER_PRESENT | FLAG_USER_VERIFIED;
 fn setup() -> (Env, Address, PasskeyAccountClient<'static>, Authenticator) {
     let env = Env::default();
     env.mock_all_auths();
-    let id = env.register(PasskeyAccount, ());
-    let client = PasskeyAccountClient::new(&env, &id);
     let admin = Authenticator::new(1);
-    client.init(&admin.id(&env), &admin.public_key(&env));
+    // The first admin is installed by the constructor at deploy time.
+    let id = env.register(PasskeyAccount, (admin.id(&env), admin.public_key(&env)));
+    let client = PasskeyAccountClient::new(&env, &id);
     (env, id, client, admin)
 }
 
@@ -316,13 +316,13 @@ fn session_signer_cannot_authorize_self_calls_and_expires() {
 
 // ── Signer management ────────────────────────────────────────────────────────
 
+// The constructor runs exactly once, at deploy (the host refuses to call
+// `__constructor` again), and installs the first admin.
 #[test]
-fn init_is_once_only() {
+fn constructor_installs_the_first_admin() {
     let (env, _account, client, admin) = setup();
-    assert_eq!(
-        client.try_init(&admin.id(&env), &admin.public_key(&env)),
-        Err(Ok(PasskeyError::AlreadyInitialized))
-    );
+    assert!(client.get_signer(&admin.id(&env)).is_some());
+    assert_eq!(client.admin_count(), 1);
 }
 
 #[test]
@@ -376,18 +376,6 @@ fn signer_input_validation() {
     );
 }
 
-#[test]
-fn uninitialized_account_rejects_signer_changes() {
-    let env = Env::default();
-    env.mock_all_auths();
-    let id = env.register(PasskeyAccount, ());
-    let client = PasskeyAccountClient::new(&env, &id);
-    let s = Authenticator::new(5);
-    assert_eq!(
-        client.try_add_signer(&s.id(&env), &s.public_key(&env), &SignerRole::Admin, &0),
-        Err(Ok(PasskeyError::NotInitialized))
-    );
-}
 
 // ── Pure helpers ─────────────────────────────────────────────────────────────
 
