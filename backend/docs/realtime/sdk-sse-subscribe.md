@@ -1,6 +1,7 @@
 # SDK SSE Subscribe Helper
 
 **GitHub Issue:** [#48](https://github.com/Genghis-codes/Stellar-Global-Wallet/issues/48)
+**Status:** proposed, not implemented. The backend has no SSE (`/api/v1/stream/...`) routes yet, `packages/types/src/` has no `events.ts`, and the SDK has no subscribe helper.
 
 ## Summary
 

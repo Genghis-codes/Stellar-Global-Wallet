@@ -1,6 +1,7 @@
 # Realtime Recovery Events (SSE)
 
 **GitHub Issue:** [#46](https://github.com/Genghis-codes/Stellar-Global-Wallet/issues/46)
+**Status:** proposed, not implemented. The backend has no SSE (`/api/v1/stream/...`) routes yet, `packages/types/src/` has no `events.ts`, and the SDK has no subscribe helper.
 
 ## Summary
 

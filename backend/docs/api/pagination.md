@@ -28,13 +28,15 @@ back verbatim.
 
 ## Errors
 
-Invalid input is rejected with the shared error envelope and a stable code:
+Invalid input is rejected with the shared error envelope, code
+`VALIDATION_ERROR` and status `400`:
 
-| Code              | Status | Cause                                  |
-| ----------------- | ------ | -------------------------------------- |
-| `INVALID_CURSOR`  | 400    | `cursor` is not a string.              |
-| `INVALID_LIMIT`   | 400    | `limit` is not a positive integer.     |
-| `LIMIT_TOO_LARGE` | 400    | `limit` is greater than `100`.         |
+| Cause | Message |
+| ----- | ------- |
+| `limit` is not an integer between `1` and `100` | `limit must be an integer between 1 and 100` |
+| A tampered or malformed activity cursor | `invalid pagination cursor` |
+
+When `limit` is omitted the default page size is `20`.
 
 ## Deprecations
 
@@ -48,8 +50,10 @@ The shared implementation lives in `backend/src/pagination.ts`:
 
 - `PageQuery { cursor?: string; limit?: number }`
 - `Page<T> { items: T[]; nextCursor: string | null }`
-- `parsePageQuery(raw)` — validates and normalises query input.
-- `paginate(items, nextCursor)` — builds a `Page<T>`.
+- `DEFAULT_PAGE_LIMIT = 20`, `MAX_PAGE_LIMIT = 100`
+- `parseLimit(raw)` returns the bounded page size, or `null` when the value is invalid.
+- `parseCursor(raw)` passes a string cursor through untouched and ignores anything else.
+- `paginate(items, nextCursor, hasMore?)` builds a `Page<T>`.
 
 ## Account activity merging
 
@@ -64,5 +68,5 @@ Guarantees:
   duplicates and no gaps across pages.
 - The same cursor always resumes at the same position, regardless of how
   many pages were fetched before it.
-- A tampered or malformed cursor is rejected with `INVALID_CURSOR` (400)
-rather than silently returning a different page.
+- A tampered or malformed cursor is rejected with `VALIDATION_ERROR` (400)
+  rather than silently returning a different page.

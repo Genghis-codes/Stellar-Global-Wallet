@@ -1,33 +1,34 @@
 # Deprecated route cleanup and API sunset automation (issue #254)
 
-**Status:** Proposed. Nothing in this document is implemented yet. It
-describes the target design for `src/middleware/deprecated.ts` and the
-routes that use it. Update the status line in the PR that ships it.
+**Status:** Proposed. Nothing in this document is implemented yet. The old
+`src/middleware/deprecated.ts` and `src/middleware/apiKeyAuth.ts` were deleted
+in #514 (closing #443), but `src/routes/wallet.ts` and `src/routes/contract.ts` still import
+`deprecated` from `../middleware/deprecated` for the routes below, so that
+import has to be restored or removed before the backend type-checks. Update the
+status line in the PR that ships the design.
 
 Related: [`versioning.md`](../api/versioning.md), which defines the 6-month
 deprecation window. This document makes that policy enforceable.
 
 ## Current state
 
-`src/middleware/deprecated.ts`:
+Until #514, `src/middleware/deprecated.ts`:
 
-- Sets one hard-coded `SUNSET = 2027-01-01T00:00:00Z` for **every** route.
-- Emits `Deprecation: @<epoch>` (RFC 9745), `Sunset: <HTTP-date>` (RFC 8594)
+- Set one hard-coded `SUNSET = 2027-01-01T00:00:00Z` for **every** route.
+- Emitted `Deprecation: @<epoch>` (RFC 9745), `Sunset: <HTTP-date>` (RFC 8594)
   and `Link: </docs/client-signing>; rel="deprecation"`.
-- Logs one `deprecated_route_called` JSON line **per request**.
+- Logged one `deprecated_route_called` JSON line **per request**.
 
-These are the current call sites:
+These routes are still wired to `deprecated()`. (`POST /api/v1/auth/login` with the shared API key, now checked by `src/middleware/loginApiKey.ts`, is also slated for replacement by JWT / Bearer auth, see [`auth.md`](../security/auth.md), but sends no deprecation headers.)
 
 | Route | Where | Replacement |
 |---|---|---|
 | `POST /api/v1/wallet/send` | `src/routes/wallet.ts` | client-side signing ([`client-signing.md`](../stellar/client-signing.md)) |
-| `POST /api/v1/wallet/fee-bump` | same | same |
 | `POST /api/v1/wallet/path-payment-strict-send` | same | same |
 | `POST /api/v1/wallet/path-payment-strict-receive` | same | same |
 | `POST /api/v1/wallet/partial-transaction` | same | same |
 | `POST /api/v1/wallet/keypair` | same | same |
 | `POST /api/v1/contract/wallet/spend` | `src/routes/contract.ts` | same |
-| `apiKeyAuth` on `POST /api/v1/auth/login` | `src/middleware/apiKeyAuth.ts` | JWT / Bearer ([`auth.md`](../security/auth.md)) |
 
 ### Gaps
 
@@ -35,7 +36,7 @@ These are the current call sites:
 |---|---|---|
 | G1 | All routes share one sunset date. | Routes can't be retired on separate schedules, and the date sits in code rather than next to the route. |
 | G2 | The `Deprecation` date is the *sunset* date. RFC 9745 says it should be the date the deprecation *took effect*. | Clients see wrong metadata. |
-| G3 | `apiKeyAuth` uses its own non-standard `X-Deprecated` header and its own log line. | There are two deprecation mechanisms. `apiKeyAuth` is invisible to any tooling built on `deprecated()`. |
+| G3 | The removed `apiKeyAuth` used its own `X-Deprecated` header; its replacement `loginApiKey` sends no deprecation signal at all. | API-key login callers get no warning before it is retired, and it is invisible to any tooling built on `deprecated()`. |
 | G4 | Usage is recorded in per-request log lines only, with no metrics. | Nobody can tell whether traffic on a route has dropped to zero, which is the signal that it is safe to remove. The logs also grow with traffic, which is the same flooding problem as #252. |
 | G5 | Nothing happens when the sunset date passes. | Deprecated paths linger forever, which adds attack surface. These particular paths handle **server-side signing**. |
 | G6 | Nothing ties the code to the OpenAPI spec. | `openapi.yaml` may disagree with the code about which routes are deprecated. |
@@ -84,10 +85,9 @@ export const DEPRECATIONS: readonly Deprecation[] = [ /* the 8 rows above */ ];
   - `Deprecation: @<deprecatedAt epoch>`
   - `Sunset: <sunsetAt HTTP-date>`
   - `Link: <link>; rel="deprecation", <link>; rel="sunset"`
-- `apiKeyAuth` calls `deprecated("api-key-login")` instead of setting
-  `X-Deprecated`. `X-Deprecated` is still sent during the window, because
-  removing it would itself be a breaking change. It is listed for removal
-  together with `apiKeyAuth`.
+- `requireLoginApiKey` calls `deprecated("api-key-login")` so API-key login
+  carries the same headers as every other deprecated route. It is listed for
+  removal together with `loginApiKey`.
 
 ### 2. Usage metrics for each deprecated route
 
@@ -171,8 +171,7 @@ instances.
       `Link` relations with the dates from the registry.
 - [ ] `Deprecation` reports `deprecatedAt`, not `sunsetAt` (regression test
       for G2).
-- [ ] `apiKeyAuth` emits the standard headers, with `X-Deprecated` still
-      present.
+- [ ] `loginApiKey` emits the standard headers.
 - [ ] Non-deprecated routes have none of these headers (negative test).
 - [ ] `deprecated_route_requests_total{id}` goes up once per call.
 - [ ] Log sampling: 100 calls in an hour produce one log line.

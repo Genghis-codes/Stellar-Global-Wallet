@@ -1,6 +1,7 @@
 ﻿# SSE Stream for Account Balance and Payment Events (issue #45)
 
 **GitHub Issue:** [#45](https://github.com/Genghis-codes/Stellar-Global-Wallet/issues/45)
+**Status:** proposed, not implemented. The backend has no SSE (`/api/v1/stream/...`) routes yet, `packages/types/src/` has no `events.ts`, and the SDK has no subscribe helper.
 
 ## Summary
 

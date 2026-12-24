@@ -156,7 +156,7 @@ reflects the new value.
 # 2. Navigate to Deploys → select the last green deploy → "Re-deploy".
 # 3. Confirm health check passes on /api/v1/health.
 # 4. If Postgres migration must also be rolled back, run:
-npm run db:rollback --env=mainnet
+cd backend && npm run migrate:down   # against the mainnet DATABASE_URL
 # (always test rollback migration in staging first)
 ```
 

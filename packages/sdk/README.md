@@ -2,7 +2,7 @@
 
 ## Bundle size budget
 
-The SDK is checked against a bundle size budget in CI using [`size-limit`](https://github.com/ai/size-limit). The budget is defined in `packages/sdk/.size-limit.json` and enforced by the `packages` workflow (`.github/workflows/packages.yml`).
+The SDK has a bundle size budget checked with [`size-limit`](https://github.com/ai/size-limit). The budget is the `size-limit` field of `packages/sdk/package.json`; run it with `npm run size`. The `packages` workflow (`.github/workflows/packages.yml`) builds, type-checks and tests the SDK but does not run the size check.
 
 ```bash
 npm install @globe-wallet/sdk

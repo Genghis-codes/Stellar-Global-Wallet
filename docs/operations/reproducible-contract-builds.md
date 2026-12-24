@@ -1,6 +1,7 @@
 # Reproducible Contract Builds and WASM Hash Verification
 
 **GitHub issue:** [#237](https://github.com/Genghis-codes/Stellar-Global-Wallet/issues/237)
+**Status:** proposed, not implemented. There is no `contract/docker/` builder image, no `make contract-build` target and no `contract/scripts/verify-deployment.sh` yet. Contract CI builds with stable Rust and `stellar-cli` 27.0.0 (`wasm-size` job in `contract.yml`).
 
 ## Problem
 

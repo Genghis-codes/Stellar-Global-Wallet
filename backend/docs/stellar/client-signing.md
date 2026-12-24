@@ -1,6 +1,6 @@
 # Client Signing Routes
 
-`backend/src/routes/clientSigning.ts` builds and submits non-custodial transactions. These routes are covered by Supertest tests in `backend/tests/routes/clientSigning.test.ts`.
+`backend/src/routes/clientSigning.ts` builds and submits non-custodial transactions. These routes are covered by Supertest tests in `backend/tests/routes/` (`wallet.sendBuild.test.ts`, `wallet.pathBuild.test.ts`, `wallet.submit.test.ts`, `wallet.submitIntent.test.ts`).
 
 ## Auth and account scoping
 

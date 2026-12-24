@@ -1,6 +1,7 @@
 ﻿# SSE Stream for Transaction Status Updates (issue #44)
 
 **GitHub Issue:** [#44](https://github.com/Genghis-codes/Stellar-Global-Wallet/issues/44)
+**Status:** proposed, not implemented. The backend has no SSE (`/api/v1/stream/...`) routes yet, `packages/types/src/` has no `events.ts`, and the SDK has no subscribe helper.
 
 ## Summary
 

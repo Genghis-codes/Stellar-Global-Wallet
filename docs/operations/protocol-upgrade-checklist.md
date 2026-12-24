@@ -8,40 +8,24 @@ the weekly **next-protocol readiness** job (#286).
 
 ## 1. What the next-protocol readiness job does
 
-The weekly job (#286) builds and tests the workspace against the **next**
-protocol / SDK release so we get an early warning before a network upgrade
-lands. When it fails, it means a protocol or SDK bump breaks the contract or
-e2e suite.
+The `next-protocol` job in [`.github/workflows/contract.yml`](../../.github/workflows/contract.yml) (#286) runs every Monday at 06:00 UTC and on manual dispatch, never on PRs. In `contract/` it:
 
-- Workflow: `.github/workflows/next-protocol-readiness.yml`
-- Tracking issue: #286
-- Failure reports are filed automatically (see #336 for an example).
+1. Installs stable Rust (`dtolnay/rust-toolchain@stable`; there is no `rust-toolchain.toml`).
+2. Bumps `soroban-sdk` to the latest version published on crates.io.
+3. Runs `cargo check --workspace --all-targets` and `cargo test --workspace`.
+
+Failures are not filed automatically; the job prints an error asking for the breaking change to be recorded and a tracking issue opened. Record it in section 5 of this document (the workflow message names `contract/docs/UPGRADE_CHECKLIST.md`, which does not exist).
 
 ## 2. Reproducing the job locally
 
-1. Check out the commit the job ran against (the SHA in the run log).
-2. Install the toolchain pinned in `rust-toolchain.toml`.
-3. Reproduce the "next" dependency set the job uses. The job overrides the
-   `soroban-sdk` version to the next release; do the same locally:
+```bash
+cd contract
+cargo update -p soroban-sdk --precise "$(cargo search soroban-sdk --limit 1 | sed -E 's/^soroban-sdk = "([^"]+)".*/\1/')"
+cargo check --workspace --all-targets
+cargo test --workspace
+```
 
-   ```bash
-   # From the workspace root
-   cargo update -p soroban-sdk --precise <next-soroban-sdk-version>
-   cargo update -p soroban-env-host --precise <next-soroban-env-version>
-   ```
-
-   (Use the versions printed at the top of the failing run's log.)
-4. Build and run the suites exactly as the job does:
-
-   ```bash
-   cargo build --workspace --all-targets
-   cargo test --workspace
-   # e2e suite (requires a local sandbox / testnet as configured in the job)
-   cargo test --workspace --features e2e
-   ```
-
-5. If the failure only appears under the e2e feature or a specific target,
-   narrow it down with `cargo test -p <crate> <test-name> -- --nocapture`.
+Narrow a failure down with `cargo test -p <crate> <test-name> -- --nocapture`. `contract/Cargo.lock` is not committed, so delete it afterwards to drop the bumped versions.
 
 ## 3. Identifying a breaking change
 

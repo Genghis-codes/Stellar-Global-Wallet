@@ -6,7 +6,7 @@ behaviour; the "Current state" section describes what ships today.
 ## Current state
 
 - One shared secret, `API_KEY` in [`src/config.ts`](../../src/config.ts), compared
-  in constant time by [`src/middleware/apiKeyAuth.ts`](../../src/middleware/apiKeyAuth.ts).
+  in constant time by [`src/middleware/loginApiKey.ts`](../../src/middleware/loginApiKey.ts).
 - The only route that accepts it is `POST /api/v1/auth/login`
   ([`src/routes/auth.ts`](../../src/routes/auth.ts)), which exchanges it for a JWT
   with the fixed subject `api-key-user`. Every caller shares that identity.
