@@ -1,10 +1,9 @@
-# Contributing — frontend & mobile (issue #115)
+# Contributing — web & mobile clients (issue #115)
 
-This document is for contributors building the **web app** (`frontend/`)
-or **mobile app** (`mobile/`). Neither exists yet — see the
-[root README](README.md#%EF%B8%8F-architecture) — so this is written ahead
-of the first frontend PR, to set expectations before one lands rather than
-after.
+This document is for contributors building the **web app** (`frontend/`) or the
+planned **mobile app** (`mobile/`). The web app is a Next.js workspace app; the
+mobile app does not exist yet — see the
+[root README](README.md#architecture).
 
 If you're working on the backend API or Soroban contracts instead, this
 isn't the doc you want: read
@@ -14,19 +13,16 @@ isn't the doc you want: read
 ## Repo layout
 
 ```
-backend/    Node.js + Express + TypeScript REST API (built, testnet)
+backend/    Node.js + Express 5 + TypeScript REST API (built, testnet)
 contract/   Rust + Soroban smart contracts (built, testnet)
-frontend/   Next.js web app (planned — not started)
+frontend/   Next.js web app (built, testnet)
 mobile/     React Native / Expo app (planned — not started)
+packages/   Shared SDK, types, i18n, fixtures and generated contract bindings
 ```
 
-`backend/` and `contract/` are independent packages with their own
-`package.json`/`Cargo.toml`, CI workflow, and `CONTRIBUTING.md`. When
-`frontend/`/`mobile/` are created, follow that same pattern: your own
-dependency manifest, lockfile, and CI workflow scoped to path changes
-under that directory (see [`.github/workflows/backend.yml`](.github/workflows/backend.yml)
-for the pattern the new workflow should follow), rather than folding
-frontend tooling into the backend's.
+`backend/`, `contract/` and `frontend/` have their own dependency manifests,
+CI workflows and contributor guides scoped to their directories. The lockfile
+and workspace tooling live at the repo root.
 
 ## Design is the source of truth for UI
 
@@ -38,18 +34,16 @@ possible with the current API (a field it doesn't expose, a flow it
 doesn't support), that's a backend gap to open an issue for, not a reason
 to deviate from the design silently.
 
-## Talking to the backend API: SDK and mock server
+## Talking to the backend API: OpenAPI, SDK and mock server
 
-**Neither exists yet.** There is no published client SDK package and no
-mock server (e.g. Prism) wired up in this repo today — those are
-themselves open frontend-prep work (a full OpenAPI 3.1 spec is tracked in
-[#15](https://github.com/Genghis-codes/Stellar-Global-Wallet/issues/15); a
-generated/hand-written SDK and a Prism mock server are natural follow-ups
-once that spec exists). Until then:
+The API is described by the OpenAPI 3.1 spec in
+[`backend/openapi.yaml`](backend/openapi.yaml) and consumed through the typed
+[`@globe-wallet/sdk`](packages/sdk/README.md) package:
 
-- **Read the API directly from its docs**, not from guessing at routes:
-  [`backend/README.md`](backend/README.md#api-reference) lists every
-  route, [`backend/docs/error-examples.md`](backend/docs/error-examples.md)
+- **Read the API from its contract**, not from guessing at routes:
+  [`backend/openapi.yaml`](backend/openapi.yaml) and
+  [`packages/sdk/README.md`](packages/sdk/README.md) list every route and
+  client method, [`backend/docs/error-examples.md`](backend/docs/error-examples.md)
   and [`backend/docs/openapi-errors.yaml`](backend/docs/openapi-errors.yaml)
   give you a real example body for every error status, and
   [`backend/docs/rate-limits.md`](backend/docs/rate-limits.md) covers
@@ -58,15 +52,12 @@ once that spec exists). Until then:
   mock: `npm ci && npm run build:packages && cp backend/.env.example backend/.env && npm run dev --workspace backend` (from the repo root)
   — the committed `.env.example` already points at a live testnet contract
   with a demo user, so read endpoints work with no setup beyond `npm run
-  dev`. See [`backend/README.md`](backend/README.md#getting-started).
-- **If you need a mock server before #15 lands**, say so in your issue —
-  a hand-rolled fixture server scoped to the routes your feature needs is
-  a reasonable stopgap PR, but say explicitly in that PR's description
-  that it's a stopgap so it doesn't get treated as the permanent answer.
-- Once an SDK package exists, this section (and
-  [`backend/docs/rate-limits.md`](backend/docs/rate-limits.md)'s own "SDK"
-  note) should be updated to link it instead of the API docs directly —
-  don't let this doc silently go stale once that lands.
+  dev`. See [`backend/README.md`](backend/README.md).
+- **No Prism mock server is wired up yet** — if you need a mock before one
+  exists, say so in your issue. A hand-rolled fixture server scoped to the
+  routes your feature needs is a reasonable stopgap PR, but say explicitly
+  in that PR's description that it's a stopgap so it doesn't get treated as
+  the permanent answer.
 
 ## Contract TypeScript bindings
 
@@ -94,7 +85,7 @@ regenerated bindings in the PR description.
 ## PR flow
 
 Same flow as the rest of the repo (see the
-[root README](README.md#-how-you-can-help)):
+[root README](README.md#contributing)):
 
 1. Pick an open issue (or open one — use the
    [issue templates](.github/ISSUE_TEMPLATE/)) and get it assigned to you

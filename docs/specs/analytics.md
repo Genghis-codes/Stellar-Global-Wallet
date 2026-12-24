@@ -1,9 +1,10 @@
 # Analytics event taxonomy
 
-Product analytics for the web and mobile apps (both planned — see
-[HACKMD.md](../../HACKMD.md)). This spec fixes **which events exist and which
-properties they may carry** before any UI is built, so funnels can be measured
-without collecting anything that identifies a wallet or its money.
+Product analytics for the web app (`frontend/`) and the planned mobile app —
+see [README.md](../../README.md). This spec fixes **which events exist and
+which properties they may carry** before the mobile UI is built, so funnels
+can be measured without collecting anything that identifies a wallet or its
+money.
 
 ## Privacy rules
 

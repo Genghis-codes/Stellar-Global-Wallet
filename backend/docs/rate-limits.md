@@ -64,11 +64,10 @@ itself as that signal today.)
 
 ## SDK
 
-This repo does not have a client SDK package yet — `frontend/` and
-`mobile/` are not started (see the root
-[README](../../README.md#%EF%B8%8F-architecture)), so there is nowhere to
-link this from in an SDK README today. The guidance above is written so it
-can be copied into that SDK's README once it exists; until then, this
-document is the canonical reference, and the root
-[`CONTRIBUTING.md`](../../CONTRIBUTING.md) points new frontend contributors
-here.
+The typed client is published from [`packages/sdk`](../../packages/sdk/README.md)
+and documents the same retry guidance; the HTTP contract itself is defined in
+[`backend/openapi.yaml`](../openapi.yaml). This document remains the canonical
+reference for rate-limit behaviour, and the root
+[`CONTRIBUTING.md`](../../CONTRIBUTING.md) points frontend contributors here.
+The web app lives in `frontend/` (see the root
+[`README.md`](../../README.md#architecture)); the mobile app is still planned.

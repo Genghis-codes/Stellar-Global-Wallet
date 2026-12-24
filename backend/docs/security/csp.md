@@ -1,14 +1,13 @@
-# Content-Security-Policy for the future web app
+# Content-Security-Policy for the web app
 
 ## Why this matters
 
-There is no web frontend in this repository yet — this backend currently
-serves only the `/api/v1/*` JSON API consumed by a future web/mobile client
-(see the root `HACKMD.md` and `README.md` contribution areas). A strict CSP
-is one of the most effective XSS mitigations available to that client, and
-the origins it needs to allow are determined by *this* backend's config
+The web frontend lives in `frontend/`; this backend serves the `/api/v1/*` JSON
+API it consumes (see the root [`README.md`](../../../README.md)). A strict CSP
+is one of the most effective XSS mitigations available to that client, and the
+origins it needs to allow are determined by *this* backend's config
 (`src/config.ts`), so it's decided here, once, rather than guessed at
-independently whenever the web app is actually built.
+independently in the web app.
 
 If you're new to CSP: it's a response header (or `<meta>` tag) that tells
 the browser which sources of scripts, styles, connections, frames, etc. a
