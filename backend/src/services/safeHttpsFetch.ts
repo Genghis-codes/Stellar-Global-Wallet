@@ -34,6 +34,7 @@ export type SafeFetchFailure =
   | "TOO_LARGE"
   | "HTTP_STATUS"
   | "TOO_MANY_REDIRECTS"
+  | "REDIRECT_BLOCKED"
   | "NETWORK_ERROR";
 
 export class SafeFetchError extends Error {
@@ -48,6 +49,19 @@ export interface SafeFetchOptions {
   maxBytes: number;
   /** Injected in tests; defaults to `dns.lookup` with `all: true`. */
   resolve?: (hostname: string) => Promise<string[]>;
+}
+
+export type SafeHttpsMethod = "GET" | "POST" | "PUT" | "DELETE";
+
+export interface SafeHttpsRequestOptions extends SafeFetchOptions {
+  method?: SafeHttpsMethod;
+  headers?: Record<string, string>;
+  body?: string;
+}
+
+export interface SafeHttpsResponse {
+  status: number;
+  body: string;
 }
 
 const MAX_REDIRECTS = 3;
@@ -204,12 +218,20 @@ function parseTarget(rawUrl: string): URL {
   return url;
 }
 
+interface RequestOnceOptions {
+  timeoutMs: number;
+  maxBytes: number;
+  resolve: (hostname: string) => Promise<string[]>;
+  deadline: number;
+  method: SafeHttpsMethod;
+  headers: Record<string, string>;
+  body?: string;
+  followRedirects: boolean;
+}
+
 function requestOnce(
   url: URL,
-  options: Required<Pick<SafeFetchOptions, "timeoutMs" | "maxBytes">> & {
-    resolve: (hostname: string) => Promise<string[]>;
-    deadline: number;
-  }
+  options: RequestOnceOptions
 ): Promise<{ status: number; location?: string; body?: string }> {
   return new Promise((resolvePromise, reject) => {
     const remaining = options.deadline - Date.now();
@@ -218,22 +240,39 @@ function requestOnce(
       return;
     }
 
+    const headers: Record<string, string> = {
+      Accept: "text/plain, application/toml, */*;q=0.1",
+      "User-Agent": "GlobeWallet/1.0",
+      ...options.headers,
+    };
+    if (options.body !== undefined) {
+      headers["Content-Length"] = String(Buffer.byteLength(options.body));
+    }
+
     const req = https.request(
       url,
       {
-        method: "GET",
+        method: options.method,
         lookup: guardedLookup(options.resolve),
-        headers: { Accept: "text/plain, application/toml, */*;q=0.1", "User-Agent": "GlobeWallet/1.0" },
+        headers,
         timeout: remaining,
       },
       (res) => {
         const status = res.statusCode ?? 0;
-        if (status >= 300 && status < 400 && res.headers.location) {
+        if (status >= 300 && status < 400) {
           res.resume();
-          resolvePromise({ status, location: res.headers.location });
+          if (!options.followRedirects) {
+            reject(new SafeFetchError("REDIRECT_BLOCKED", "Redirects are not allowed"));
+            return;
+          }
+          if (res.headers.location) {
+            resolvePromise({ status, location: res.headers.location });
+            return;
+          }
+          reject(new SafeFetchError("HTTP_STATUS", `Upstream responded ${status}`));
           return;
         }
-        if (status !== 200) {
+        if (options.followRedirects && status !== 200) {
           res.resume();
           reject(new SafeFetchError("HTTP_STATUS", `Upstream responded ${status}`));
           return;
@@ -272,8 +311,37 @@ function requestOnce(
       reject(err instanceof SafeFetchError ? err : new SafeFetchError("NETWORK_ERROR", "Request failed"));
     });
     req.on("close", () => clearTimeout(timer));
-    req.end();
+    req.end(options.body);
   });
+}
+
+/**
+ * Authenticated JSON-style request for fixed, operator-configured endpoints.
+ * Same SSRF and resource guards as {@link safeHttpsGetText}, but:
+ *   - supports GET/POST/PUT/DELETE with caller headers/body;
+ *   - never follows redirects, so `Authorization` headers cannot leak to
+ *     another host or path chosen by the upstream;
+ *   - returns 4xx/5xx statuses instead of throwing, so callers can map them
+ *     to their own error vocabulary.
+ */
+export async function safeHttpsRequest(
+  rawUrl: string,
+  options: SafeHttpsRequestOptions
+): Promise<SafeHttpsResponse> {
+  const resolve = options.resolve ?? defaultResolve;
+  const deadline = Date.now() + options.timeoutMs;
+  const url = parseTarget(rawUrl);
+  const res = await requestOnce(url, {
+    timeoutMs: options.timeoutMs,
+    maxBytes: options.maxBytes,
+    resolve,
+    deadline,
+    method: options.method ?? "GET",
+    headers: options.headers ?? {},
+    body: options.body,
+    followRedirects: false,
+  });
+  return { status: res.status, body: res.body ?? "" };
 }
 
 /**
@@ -291,6 +359,9 @@ export async function safeHttpsGetText(rawUrl: string, options: SafeFetchOptions
       maxBytes: options.maxBytes,
       resolve,
       deadline,
+      method: "GET",
+      headers: {},
+      followRedirects: true,
     });
     if (res.body !== undefined) return res.body;
     url = parseTarget(new URL(res.location as string, url).toString());

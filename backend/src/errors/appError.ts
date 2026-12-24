@@ -338,6 +338,55 @@ export const ERROR_CODE_COPY: Partial<Record<ErrorCode, ErrorCodeCopy>> = {
     message: "We couldn't submit this contract action.",
     action: "Try again in a moment.",
   },
+  ANCHOR_AUTH_REQUIRED: {
+    status: 401,
+    retryable: false,
+    when: "The anchor rejected or expired the SEP-10 session token.",
+    message: "Please reconnect to this anchor to continue.",
+    action: "Repeat the anchor sign-in flow and try again.",
+  },
+  ANCHOR_UNAVAILABLE: {
+    status: 503,
+    retryable: true,
+    when: "The anchor could not be reached or returned a server error.",
+    message: "The anchor service is temporarily unavailable.",
+    action: "Wait a moment and try again.",
+  },
+  ANCHOR_ENDPOINT_INVALID: {
+    status: 502,
+    retryable: false,
+    when: "An anchor endpoint failed URL or SSRF validation.",
+    message: "The anchor returned an unsafe endpoint.",
+    action: "Contact the anchor or try a different one.",
+  },
+  SEP12_REQUEST_INVALID: {
+    status: 400,
+    retryable: false,
+    when: "The SEP-12 customer information failed local validation.",
+    message: "Some of the identity details aren't valid.",
+    action: "Review the highlighted fields and try again.",
+  },
+  SEP12_CUSTOMER_NOT_FOUND: {
+    status: 404,
+    retryable: false,
+    when: "The anchor has no KYC record for this customer.",
+    message: "We couldn't find your verification details.",
+    action: "Start the verification flow again.",
+  },
+  SEP12_CUSTOMER_REJECTED: {
+    status: 422,
+    retryable: false,
+    when: "The anchor rejected the submitted KYC information.",
+    message: "The anchor couldn't accept those identity details.",
+    action: "Check the details, correct anything wrong, and resubmit.",
+  },
+  SEP12_INVALID_RESPONSE: {
+    status: 502,
+    retryable: false,
+    when: "The anchor returned a malformed or oversized SEP-12 response.",
+    message: "The anchor sent an unexpected response.",
+    action: "Try again later or use a different anchor.",
+  },
 };
 
 /** Copy for `code`, or generic copy for its status when none is written yet. */

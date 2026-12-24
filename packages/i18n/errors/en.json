@@ -95,5 +95,12 @@
   "SESSION_REVOKED": "Your session has ended. Please sign in again.",
   "TOKEN_INVALID": "Your sign-in token is invalid. Please sign in again.",
   "TOKEN_REUSE_DETECTED": "For your security, this session was signed out. Please sign in again.",
-  "FEDERATION_INVALID_RESPONSE": "That address server returned an invalid response."
+  "FEDERATION_INVALID_RESPONSE": "That address server returned an invalid response.",
+  "ANCHOR_AUTH_REQUIRED": "Please reconnect to this anchor to continue.",
+  "ANCHOR_UNAVAILABLE": "The anchor service is temporarily unavailable. Please try again shortly.",
+  "ANCHOR_ENDPOINT_INVALID": "The anchor returned an unsafe endpoint.",
+  "SEP12_REQUEST_INVALID": "Some of the identity details aren't valid. Please review them and try again.",
+  "SEP12_CUSTOMER_NOT_FOUND": "We couldn't find your verification details with this anchor.",
+  "SEP12_CUSTOMER_REJECTED": "The anchor couldn't accept those identity details. Please check them and resubmit.",
+  "SEP12_INVALID_RESPONSE": "The anchor sent an unexpected response. Please try again later."
 }

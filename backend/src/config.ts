@@ -585,6 +585,12 @@ const envSchema = z.object({
 
   // #260 — optional SEP-30 recovery server; unset disables the integration.
   SEP30_SERVER_URL: z.string().url().optional(),
+
+  // #479 — SEP-12 KYC passthrough. Customer PII is only staged encrypted in
+  // memory between request validation and the anchor call; the TTL bounds how
+  // long an abandoned submission can remain, and the size cap bounds memory.
+  SEP12_EPHEMERAL_TTL_MS: z.coerce.number().int().positive().max(600_000).default(60_000),
+  SEP12_MAX_PAYLOAD_BYTES: z.coerce.number().int().positive().max(1_048_576).default(65_536),
 });
 
 export const config = envSchema.parse(process.env);
