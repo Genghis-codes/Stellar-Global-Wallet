@@ -105,7 +105,40 @@ pauser(env) -> Option<Address>
 pause_sends(env, caller) -> Result<()>     // pauser or admin
 unpause_sends(env, admin) -> Result<()>    // admin only (use a multisig admin)
 is_send_paused(env) -> bool
+
+// Scheduled payments (#482)
+create_intent(env, owner, token_id, to, amount, interval_secs, first_run_at,
+              runs_left, max_total, keeper_fee, grace_secs) -> Result<u64>  // owner
+execute_intent(env, keeper, intent_id) -> Result<()>                        // anyone
+cancel_intent(env, owner, intent_id) -> Result<()>                          // owner
+intent(env, intent_id) -> Option<PaymentIntent>
+intents_of(env, owner) -> Vec<u64>
 ```
+
+### Recurring payments (#482)
+
+The owner signs `create_intent` once. Any keeper can then call `execute_intent`
+when a run is due. The contract enforces the amount, recipient, schedule, caps
+and spend limit, so a keeper can only make a run the owner already approved.
+
+- **Setup.** Before `create_intent`, the owner approves this contract on the
+  token itself: `token.approve(owner, globe_wallet, max_total, expiration_ledger)`.
+  The contract does not check that allowance. Keep `expiration_ledger` past the
+  last expected run, and re-approve before it lapses.
+- **Runs.** Each run pays `amount` to `to`, and `keeper_fee` to the keeper, out of
+  the owner's allowance. Runs are spaced by `interval_secs` (at least 3600) and
+  anchored to the schedule, not to execution time.
+- **Grace.** A run more than `grace_secs` late is missed. Nothing is paid, the
+  schedule moves to the next slot, and `intent_missed` is emitted. Missed runs
+  are never paid in bulk.
+- **Caps.** `max_total` bounds the lifetime spend, including keeper fees.
+  `runs_left` (`0` = no cap) ends the intent after its last run. Both spend and
+  fees count against the owner's spend limit.
+- **Cancel.** The owner can cancel at any time, even while sends are paused.
+  Pausing sends blocks `execute_intent`.
+- Limits: at most 20 intents per owner. `keeper_fee <= amount / 10`.
+- Errors `InvalidIntent` (1054) through `TooManyIntents` (1058). Events are
+  listed in [docs/events.md](docs/events.md).
 
 ### Emergency pause
 
@@ -126,6 +159,9 @@ the flag at `GET /api/v1/contract/status` (`sendsPaused`).
   counts what was already spent.
 - `record_spend` is called from any payment path; rejects with `SpendLimitExceeded` if
   the total spent in the last 24 h would exceed the limit.
+- `send_batch(user, token_id, transfers)` is all-or-nothing and charged as one
+  spend of its total. It takes at most `MAX_BATCH_SIZE` recipients, and any failed
+  transfer reverts the whole batch.
 - `get_spend_allowance` reports `spent`, `remaining` and `next_refill_at`.
 - `migrate_user_assets` trims only the display list; limits of trimmed assets stay.
 - Spend limits are enforced **within globe-wallet only**. Transfers routed

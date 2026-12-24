@@ -12,7 +12,7 @@ the design changes during review.
 | #256 | [Error handler: safe messages, correlation ids, retryable classification](./256-error-handling.md) | L | none |
 | #257 | [Unified cache with stampede protection](./257-unified-cache.md) | L | none |
 | #258 | [Wallet and contract routes: thin handlers over a service layer](./258-route-service-layer.md) | L | #256 (preferred) |
-| #259 | [SEP-24 / SEP-6 anchor integration](./259-anchor-integration.md) | XL | #256, #257, #258 |
+| #259 | [SEP-24 / SEP-6 anchor integration, with SEP-38 firm quotes](./259-anchor-integration.md) | XL | #256, #257, #258 |
 | #287 | [Fee estimate accuracy tracking (classic and Soroban resource fees)](./287-fee-estimate-accuracy.md) | L | none |
 
 **Suggested order:** #256 → #257 → #258 → #259. The error envelope and the

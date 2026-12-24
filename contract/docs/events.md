@@ -38,6 +38,7 @@ Every state mutation in `GlobeWallet` emits at least one event with sufficient c
 | `add_allowed_token(admin, token_id)` | `"token_allowed"` | `("token_allowed",)` | `token_id: Address` | Adds token to allowlist for wrapped transfers. |
 | `remove_allowed_token(admin, token_id)` | `"token_disallowed"` | `("token_disallowed",)` | `token_id: Address` | Removes token from allowlist. |
 | `send(user, token_id, to, amount)` | `"send_executed"` | `("send_executed",)` | `(user: Address, token_id: Address, to: Address, amount: i128)` | Emitted when token transfer through wrapper succeeds. |
+| `send_batch(user, token_id, transfers)` | `"batch_executed"` | `("batch_executed",)` | `(user: Address, token_id: Address, count: u32, total: i128)` | Summary of a batch, emitted last (#483). Before it: one `spend_recorded` for `total` and one `send_executed` per transfer. |
 | `set_pauser(admin, pauser)` | `"pauser_set"` | `("pauser_set",)` | `(admin: Address, pauser: Option<Address>)` | Admin sets or clears the emergency pauser (#191). |
 | `pause_sends(caller)` | `"sends_paused"` | `("sends_paused",)` | `(caller: Address, ledger: u32)` | Pauser or admin stops `send`. Not emitted when already paused. |
 | `unpause_sends(admin)` | `"sends_unpaused"` | `("sends_unpaused",)` | `(admin: Address, ledger: u32)` | Admin resumes `send`. Not emitted when not paused. |
@@ -45,6 +46,11 @@ Every state mutation in `GlobeWallet` emits at least one event with sufficient c
 | `execute_role_grant(admin, role, account)` | `"role_granted"` | `("role_granted",)` | `RoleGrantedEvent { role, account, granted_by }` | Timelocked grant applied (#377). |
 | `cancel_role_grant(admin, role, account)` | `"role_grant_cancelled"` | `("role_grant_cancelled",)` | `RoleGrantCancelledEvent { role, account, cancelled_by }` | Queued grant discarded (#377). |
 | `migrate_user_assets(admin, user)` | `"user_assets_migrated"` | `("user_assets_migrated",)` | `(user: Address, removed: u32)` | Trims user asset list to MAX_ASSETS if exceeded. |
+| `create_intent(owner, token_id, to, amount, interval_secs, first_run_at, ..)` | `"intent_created"` | `("intent_created",)` | `(owner: Address, intent_id: u64, token_id: Address, to: Address, amount: i128, interval_secs: u64, next_run_at: u64)` | Scheduled payment stored (#482). |
+| `execute_intent(keeper, intent_id)` | `"intent_executed"` | `("intent_executed",)` | `(intent_id: u64, keeper: Address, amount: i128, keeper_fee: i128, next_run_at: u64)` | A due run paid. `next_run_at` is the schedule's next slot (#482). |
+| `execute_intent(keeper, intent_id)` | `"intent_missed"` | `("intent_missed",)` | `(intent_id: u64, next_run_at: u64)` | Run was past grace. Nothing paid; schedule moved to the next slot (#482). |
+| `execute_intent(keeper, intent_id)` | `"intent_completed"` | `("intent_completed",)` | `(owner: Address, intent_id: u64)` | Last capped run paid and the intent deleted (#482). |
+| `cancel_intent(owner, intent_id)` | `"intent_cancelled"` | `("intent_cancelled",)` | `(owner: Address, intent_id: u64)` | Owner deleted the intent (#482). |
 | `extend_user_ttl(user)` | `"user_ttl_extended"` | `("user_ttl_extended",)` | `(user: Address, extended: u32)` | Permissionless keeper call extended the TTL of `extended` per-user entries (#185). |
 | token-wrapper `extend_allowance_ttl(owner, spender, token_id)` | `"allowance_ttl_extended"` | `("allowance_ttl_extended",)` | `(owner: Address, spender: Address, token_id: Address, extend_to: u32)` | Keeper re-extended an allowance's TTL up to its `expiry_ledger` (#185). |
 

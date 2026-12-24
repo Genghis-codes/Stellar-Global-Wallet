@@ -1,6 +1,8 @@
 # globe-wallet: batched multi-send with atomic limits (issue #245)
 
-Status: proposed. Source: `send` and `record_spend` in
+Status: implemented as `send_batch` (issue #483). `MAX_BATCH_SIZE` is
+provisional until the budget measurements in "Resource limits" are recorded.
+Source: `send`, `send_batch` and `record_spend` in
 [`contracts/globe-wallet/src/lib.rs`](../../contracts/globe-wallet/src/lib.rs).
 
 ## Problem

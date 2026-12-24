@@ -69,3 +69,45 @@ export interface PendingSpendLimit {
   /** ISO time the increase takes effect. */
   effectiveAt: string;
 }
+
+export interface TimeUntilEffective {
+  /** Total milliseconds remaining (0 when already past). */
+  ms: number;
+  hours: number;
+  minutes: number;
+  seconds: number;
+  /** True when effectiveAt is in the past relative to `now`. */
+  elapsed: boolean;
+}
+
+/**
+ * How long until a pending limit change takes effect.
+ *
+ * Both arguments are millisecond timestamps (or ISO strings).
+ * Returns zeroed fields when `effectiveAt` is already in the past.
+ *
+ * Failure modes:
+ * - `effectiveAt` is unparseable → treats it as already elapsed.
+ * - `now` is after `effectiveAt` → elapsed: true, all counts zero.
+ * - Clock skew: callers should use server-supplied ledger-close time for
+ *   `effectiveAt`; small skews (<1 s) only affect the display, not safety.
+ */
+export function timeUntilEffective(
+  effectiveAt: string | number,
+  now: string | number = Date.now(),
+): TimeUntilEffective {
+  const target = new Date(effectiveAt).getTime();
+  const current = typeof now === "number" ? now : new Date(now).getTime();
+
+  if (!isFinite(target) || current >= target) {
+    return { ms: 0, hours: 0, minutes: 0, seconds: 0, elapsed: true };
+  }
+
+  const ms = target - current;
+  const totalSeconds = Math.floor(ms / 1000);
+  const hours = Math.floor(totalSeconds / 3600);
+  const minutes = Math.floor((totalSeconds % 3600) / 60);
+  const seconds = totalSeconds % 60;
+
+  return { ms, hours, minutes, seconds, elapsed: false };
+}

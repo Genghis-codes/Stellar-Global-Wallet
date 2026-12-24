@@ -101,3 +101,13 @@ export function computeMultisigInfo(account: AccountLike): MultisigInfo {
     isMultisig: signers.filter((s) => s.weight > 0).length > 1,
   };
 }
+
+/** #70 — reserve breakdown plus each balance line's spendable amount (GET /:publicKey/reserves). */
+export function computeReservesView(account: AccountLike) {
+  const reserves = computeReserveBreakdown(account);
+  const balances = account.balances.map((b) => ({
+    ...b,
+    spendable: spendableBalance(b, reserves),
+  }));
+  return { reserves, balances };
+}
