@@ -1,5 +1,6 @@
 import type { ApiClient } from "../client";
 import type { AccountId } from "../types";
+import type { SubmitPending, SubmitSuccess as SubmitResult } from "./wallet";
 
 /**
  * The multisig slice of /api/v1/wallet (backend/src/routes/wallet.ts and
@@ -53,22 +54,9 @@ export interface SetOptionsResult {
   resultingThresholds: ThresholdLevels;
 }
 
-/** POST /wallet/submit: 200 once the network decided. */
-export interface SubmitResult {
-  hash: string;
-  ledger?: number;
-  successful: boolean;
-}
-
-/** POST /wallet/submit: 202 when Horizon timed out; the transaction may still land. */
-export interface SubmitPending {
-  hash: string;
-  status: "pending";
-}
-
-export function isSubmitPending(result: SubmitResult | SubmitPending): result is SubmitPending {
-  return "status" in result && result.status === "pending";
-}
+// Submit outcomes are shared with the wallet slice (same POST /wallet/submit route).
+export type { SubmitPending, SubmitSuccess as SubmitResult } from "./wallet";
+export { isSubmitPending } from "./wallet";
 
 export function multisigApi(client: ApiClient) {
   return {
