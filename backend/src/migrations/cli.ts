@@ -5,8 +5,9 @@ import { runMigrations } from "./runner";
 async function main() {
   const direction = process.argv[2] === "down" ? "down" : "up";
   console.log(`[migrations] Running migrations (${direction})...`);
-  const applied = await runMigrations(pool, direction);
-  console.log(`[migrations] Successfully finished (${applied.length} migrations applied/rolled back).`);
+  const result = await runMigrations(pool, { direction });
+  const count = direction === "down" ? result.reverted.length : result.applied.length;
+  console.log(`[migrations] Successfully finished (${count} migrations ${direction === "down" ? "rolled back" : "applied"}).`);
   await pool.end();
 }
 

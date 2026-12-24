@@ -425,7 +425,7 @@ export async function ensureAuditTable(db: Queryable = rawPool) {
   if (db === rawPool) {
     // A failed migration leaves the schema in an unknown state; refuse to
     // boot rather than serve traffic against it.
-    await runMigrations(rawPool, "up");
+    await runMigrations(rawPool, { direction: "up" });
   }
   await db.query(`
     CREATE TABLE IF NOT EXISTS keypair_audit_log (
