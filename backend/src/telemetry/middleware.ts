@@ -3,6 +3,8 @@ import crypto from "node:crypto";
 import { Span, parseTraceparent, withSpan } from "./tracer";
 
 declare global {
+  // Express request augmentation must use the global namespace.
+  // eslint-disable-next-line @typescript-eslint/no-namespace
   namespace Express {
     interface Request {
       traceId?: string;

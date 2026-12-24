@@ -48,6 +48,9 @@ jobs:
       - name: Type-check
         run: npm run type-check --workspace backend
 
+      - name: Lint
+        run: npm run lint --workspace backend
+
       - name: Check i18n catalogue completeness
         run: npm run i18n:check --workspace=packages/i18n
 

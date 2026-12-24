@@ -122,14 +122,13 @@ class ShutdownManager {
     }
 
     return new Promise<boolean>((resolve) => {
-      let timer: NodeJS.Timeout | undefined;
-
       const onDrained = () => {
-        if (timer) clearTimeout(timer);
+        clearTimeout(timer);
         resolve(true);
       };
 
-      timer = setTimeout(() => {
+      // onDrained only runs after this line, so `timer` is always set by then.
+      const timer: NodeJS.Timeout = setTimeout(() => {
         const idx = this.drainResolvers.indexOf(onDrained);
         if (idx !== -1) this.drainResolvers.splice(idx, 1);
         console.warn(

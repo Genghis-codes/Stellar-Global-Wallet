@@ -116,8 +116,8 @@ async function fetchPaymentPage(
       let to = raw.to;
       let amount = raw.amount;
       let assetType = raw.asset_type;
-      let assetCode = raw.asset_code;
-      let assetIssuer = raw.asset_issuer;
+      const assetCode = raw.asset_code;
+      const assetIssuer = raw.asset_issuer;
       if (op.type === "create_account") {
         from = raw.funder;
         to = raw.account;
