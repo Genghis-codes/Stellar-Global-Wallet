@@ -42,7 +42,7 @@ jobs:
         run: sudo apt-get update && sudo apt-get install -y libdbus-1-dev libudev-dev pkg-config
 
       - name: Install Stellar CLI
-        run: cargo install --locked stellar-cli --version 27.0.0
+        run: cargo install --locked stellar-cli --version 30.1.0
 
       - name: Generate bindings
         run: bash contract/scripts/bindings.sh
@@ -92,7 +92,7 @@ jobs:
         run: sudo apt-get update && sudo apt-get install -y libdbus-1-dev libudev-dev pkg-config
 
       - name: Install Stellar CLI
-        run: cargo install --locked stellar-cli --version 27.0.0
+        run: cargo install --locked stellar-cli --version 30.1.0
 
       - name: Compare bindings with deployed wasm
         run: bash contract/scripts/check-deployed-bindings.sh ${{ matrix.network }}
