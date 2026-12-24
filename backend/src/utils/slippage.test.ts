@@ -1,4 +1,8 @@
-import { computeMinAmount, computeMaxAmount, MAX_SLIPPAGE_BPS } from './slippage';
+import {
+  maxSendAfterSlippage as computeMaxAmount,
+  minReceiveAfterSlippage as computeMinAmount,
+  MAX_SLIPPAGE_BPS,
+} from './slippage';
 
 describe('slippage utils', () => {
   describe('bounds', () => {
@@ -30,8 +34,8 @@ describe('slippage utils', () => {
     });
 
     it('accepts zero slippage', () => {
-      expect(computeMinAmount('1000', 0)).toBe('1000');
-      expect(computeMaxAmount('1000', 0)).toBe('1000');
+      expect(computeMinAmount('1000', 0)).toBe('1000.0000000');
+      expect(computeMaxAmount('1000', 0)).toBe('1000.0000000');
     });
   });
 });

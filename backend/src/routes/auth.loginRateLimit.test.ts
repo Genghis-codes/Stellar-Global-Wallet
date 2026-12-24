@@ -29,7 +29,7 @@ jest.mock('../services/users', () => ({
   findOrCreateUser: (...args: unknown[]) => mockFindOrCreateUser(...args),
 }));
 
-import authRouter from './auth';
+import { authRouter } from './auth';
 
 function buildApp() {
   const app = express();

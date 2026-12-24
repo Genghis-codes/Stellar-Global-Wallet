@@ -1,6 +1,6 @@
 import express from 'express';
 import request from 'supertest';
-import devicesRouter from './devices';
+import { devicesRouter } from './devices';
 
 jest.mock('../middleware/auth', () => ({
   requireAuth: (req: any, _res: any, next: any) => {
