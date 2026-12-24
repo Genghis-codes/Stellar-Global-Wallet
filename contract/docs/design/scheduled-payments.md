@@ -1,6 +1,19 @@
 # globe-wallet: scheduled and recurring payments (issue #246)
 
-Status: proposed. Source: [`contracts/globe-wallet/src/lib.rs`](../../contracts/globe-wallet/src/lib.rs).
+Status: contract implemented (#482); tests and the backend keeper are still to
+do. Source: [`contracts/globe-wallet/src/lib.rs`](../../contracts/globe-wallet/src/lib.rs).
+
+Implementation notes (where the build differs from the proposal below):
+
+* `record_spend`'s accounting is split into `record_spend_unchecked`, which
+  skips `require_auth`. `execute_intent` calls it, because the keeper is not
+  the owner.
+* Intents pay through the SAC directly (`transfer_from` on the owner's
+  allowance), not through token-wrapper. This matches option A below.
+* `intent_status` is not implemented. Clients read the allowance from the token.
+* Cancel works while sends are paused. The pause blocks execution only.
+* `create_intent` does not check the SAC allowance. It only checks the fields
+  and the allowlist.
 
 ## Problem
 

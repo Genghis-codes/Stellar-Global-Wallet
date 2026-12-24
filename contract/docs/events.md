@@ -46,6 +46,11 @@ Every state mutation in `GlobeWallet` emits at least one event with sufficient c
 | `execute_role_grant(admin, role, account)` | `"role_granted"` | `("role_granted",)` | `RoleGrantedEvent { role, account, granted_by }` | Timelocked grant applied (#377). |
 | `cancel_role_grant(admin, role, account)` | `"role_grant_cancelled"` | `("role_grant_cancelled",)` | `RoleGrantCancelledEvent { role, account, cancelled_by }` | Queued grant discarded (#377). |
 | `migrate_user_assets(admin, user)` | `"user_assets_migrated"` | `("user_assets_migrated",)` | `(user: Address, removed: u32)` | Trims user asset list to MAX_ASSETS if exceeded. |
+| `create_intent(owner, token_id, to, amount, interval_secs, first_run_at, ..)` | `"intent_created"` | `("intent_created",)` | `(owner: Address, intent_id: u64, token_id: Address, to: Address, amount: i128, interval_secs: u64, next_run_at: u64)` | Scheduled payment stored (#482). |
+| `execute_intent(keeper, intent_id)` | `"intent_executed"` | `("intent_executed",)` | `(intent_id: u64, keeper: Address, amount: i128, keeper_fee: i128, next_run_at: u64)` | A due run paid. `next_run_at` is the schedule's next slot (#482). |
+| `execute_intent(keeper, intent_id)` | `"intent_missed"` | `("intent_missed",)` | `(intent_id: u64, next_run_at: u64)` | Run was past grace. Nothing paid; schedule moved to the next slot (#482). |
+| `execute_intent(keeper, intent_id)` | `"intent_completed"` | `("intent_completed",)` | `(owner: Address, intent_id: u64)` | Last capped run paid and the intent deleted (#482). |
+| `cancel_intent(owner, intent_id)` | `"intent_cancelled"` | `("intent_cancelled",)` | `(owner: Address, intent_id: u64)` | Owner deleted the intent (#482). |
 | `extend_user_ttl(user)` | `"user_ttl_extended"` | `("user_ttl_extended",)` | `(user: Address, extended: u32)` | Permissionless keeper call extended the TTL of `extended` per-user entries (#185). |
 | token-wrapper `extend_allowance_ttl(owner, spender, token_id)` | `"allowance_ttl_extended"` | `("allowance_ttl_extended",)` | `(owner: Address, spender: Address, token_id: Address, extend_to: u32)` | Keeper re-extended an allowance's TTL up to its `expiry_ledger` (#185). |
 

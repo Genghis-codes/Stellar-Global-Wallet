@@ -94,6 +94,13 @@ pub enum DataKey {
     /// Timelocked role grant awaiting `execute_role_grant` (issue #377):
     /// (role, account) → ledger at which the grant becomes executable.
     PendingRoleGrant(Role, Address),
+    /// Next payment-intent id (issue #482). Instance storage.
+    IntentCounter,
+    /// intent id → `PaymentIntent` (issue #482).
+    Intent(u64),
+    /// owner → ids of the owner's intents, at most `MAX_INTENTS_PER_OWNER`
+    /// (issue #482).
+    OwnerIntents(Address),
 }
 
 // ── Roles (issue #190) ────────────────────────────────────────────────────────
@@ -1942,6 +1949,19 @@ impl GlobeWallet {
                 extended += 1;
             }
         }
+        // Payment intents (issue #482): the owner's index and each intent in it.
+        let intents_key = DataKey::OwnerIntents(user.clone());
+        if storage.has(&intents_key) {
+            storage.extend_ttl(&intents_key, PERSISTENT_TTL_THRESHOLD, PERSISTENT_TTL_EXTEND_TO);
+            extended += 1;
+            for intent_id in storage.get::<_, Vec<u64>>(&intents_key).unwrap_or(Vec::new(&env)).iter() {
+                let intent_key = DataKey::Intent(intent_id);
+                if storage.has(&intent_key) {
+                    storage.extend_ttl(&intent_key, PERSISTENT_TTL_THRESHOLD, PERSISTENT_TTL_EXTEND_TO);
+                    extended += 1;
+                }
+            }
+        }
         emit_event(&env, "user_ttl_extended", (user, extended));
         extended
     }
@@ -2119,6 +2139,20 @@ impl GlobeWallet {
         amount: i128,
     ) -> Result<(), WalletError> {
         user.require_auth();
+        Self::record_spend_unchecked(env, user, token_id, amount)
+    }
+
+    /// The accounting behind [`GlobeWallet::record_spend`], without the
+    /// `require_auth` on `user`. Only call it when the spend is already
+    /// authorized by something other than a live signature from `user`:
+    /// `execute_intent` (issue #482) is authorized by the owner's stored
+    /// intent, and the keeper that triggers it is not the owner.
+    fn record_spend_unchecked(
+        env: Env,
+        user: Address,
+        token_id: Address,
+        amount: i128,
+    ) -> Result<(), WalletError> {
         if amount <= 0 {
             return Err(WalletError::InvalidSpendLimit);
         }
