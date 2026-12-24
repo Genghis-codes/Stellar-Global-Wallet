@@ -53,6 +53,8 @@ jobs:
 
       - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
         with:
+          # Literal on purpose: never read toolchain config from the untrusted
+          # PR checkout under pull_request_target. Keep in step with .nvmrc.
           node-version: 22
 
       # Every package must come from the npm registry over HTTPS with an
