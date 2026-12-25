@@ -1,9 +1,8 @@
 name: Release dry-run
 
-# Builds and packs the publishable packages on every pull request so a broken
-# release config fails the PR instead of failing silently on merge. No tags,
-# no npm writes and no publish credentials: the real release lives in
-# release.yml, which only runs on push to main.
+# Builds and packs the workspace packages on every pull request so a broken
+# build or changeset fails the PR. No tags, no npm writes, no credentials.
+# Packages are private and never published; release.yml only versions them.
 
 on:
   pull_request:
