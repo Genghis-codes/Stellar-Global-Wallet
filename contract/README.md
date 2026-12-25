@@ -21,7 +21,7 @@ Soroban smart contracts for the GlobeWallet protocol on Stellar.
 ## Quick start
 
 ```bash
-cargo install --locked stellar-cli   # >= 25.2
+cargo install --locked stellar-cli --version 30.1.0
 stellar contract build
 cargo test --workspace
 ```

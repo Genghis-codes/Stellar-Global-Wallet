@@ -19,20 +19,20 @@ Soroban smart contracts for the GlobeWallet protocol on the Stellar network.
 | Platform | Stellar / Soroban |
 | Language | Rust (`#![no_std]`) |
 | SDK | soroban-sdk 30 |
-| Build | stellar-cli (>= 25.2) |
+| Build | stellar-cli 30.1.0 (see `.github/TOOLCHAIN.md`) |
 
 ## Getting Started
 
 Install the Soroban CLI:
 
 ```bash
-cargo install --locked stellar-cli
+cargo install --locked stellar-cli --version 30.1.0
 ```
 
 Build all contracts:
 
 ```bash
-# soroban-sdk 29 must be built by stellar-cli >= 25.2 (wasm32v1-none target)
+# builds wasm32v1-none; needs stellar-cli >= 25.2 (CI uses 30.1.0)
 stellar contract build
 ```
 
