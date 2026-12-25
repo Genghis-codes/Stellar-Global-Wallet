@@ -651,7 +651,9 @@ export async function startActivityFeedIndexer(stellar: StellarService): Promise
   }
 
   const contractId = config.GLOBE_WALLET_CONTRACT_ID;
-  const server = new StellarSdk.rpc.Server(config.SOROBAN_RPC_URL);
+  const server = new StellarSdk.rpc.Server(config.SOROBAN_RPC_URL, {
+    allowHttp: config.SOROBAN_RPC_URL.startsWith("http://"),
+  });
   const pollInterval = config.INDEXER_POLL_INTERVAL_MS || 5000;
   const lagAlertCooldown = new Set<string>();
 

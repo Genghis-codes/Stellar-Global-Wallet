@@ -16,4 +16,6 @@ module.exports = {
   testMatch: ["**/localQuickstart.test.ts"],
   testPathIgnorePatterns: ["/node_modules/"],
   testTimeout: 180_000,
+  // Point config at the local network before src/config.ts is imported.
+  setupFiles: [...base.setupFiles, "<rootDir>/tests/e2e/localQuickstart.env.ts"],
 };

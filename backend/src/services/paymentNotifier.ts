@@ -255,7 +255,9 @@ async function runClaimableBalanceStream(): Promise<void> {
   const startCursor = persistedCursor ?? STREAM_CURSOR;
 
   const { default: StellarSdk } = await import("@stellar/stellar-sdk");
-  const server = new StellarSdk.Horizon.Server(config.HORIZON_URL);
+  const server = new StellarSdk.Horizon.Server(config.HORIZON_URL, {
+    allowHttp: config.HORIZON_URL.startsWith("http://"),
+  });
 
   // Kick off the periodic expiry scan in the background.
   void runExpiryScanLoop(watched);
@@ -357,7 +359,9 @@ async function runExpiryScanLoop(watched: WatchedAccounts): Promise<void> {
 
 async function scanExpiringBalances(watched: WatchedAccounts): Promise<void> {
   const { default: StellarSdk } = await import("@stellar/stellar-sdk");
-  const server = new StellarSdk.Horizon.Server(config.HORIZON_URL);
+  const server = new StellarSdk.Horizon.Server(config.HORIZON_URL, {
+    allowHttp: config.HORIZON_URL.startsWith("http://"),
+  });
   const now = Date.now();
 
   for (const account of watched.set) {
@@ -522,7 +526,9 @@ async function runStream(): Promise<void> {
   const startCursor = persistedCursor ?? STREAM_CURSOR;
 
   const { default: StellarSdk } = await import("@stellar/stellar-sdk");
-  const server = new StellarSdk.Horizon.Server(config.HORIZON_URL);
+  const server = new StellarSdk.Horizon.Server(config.HORIZON_URL, {
+    allowHttp: config.HORIZON_URL.startsWith("http://"),
+  });
 
   let lastRefresh = Date.now();
 
