@@ -57,6 +57,8 @@ const REQUIRED_NOTIFICATION_KEYS: string[] = [
   "guardian.added.body",
   "guardian.removed.title",
   "guardian.removed.body",
+  "guardian.change_proposed.title",
+  "guardian.change_proposed.body",
   "guardian.approval_needed.title",
   "guardian.approval_needed.body",
   "email.verify.subject",

@@ -1,6 +1,10 @@
 /**
  * Unit tests for the recovery & guardian notifier (#383). Soroban RPC, the
  * SEP-30 server, Redis and Postgres are replaced with in-memory fakes.
+ *
+ * Event topics and bodies are real XDR emitted by the globe-wallet contract
+ * (tests/fixtures/recoveryEvents.json, captured from the contract's own test
+ * snapshots; see that file's "source" fields).
  */
 import { EventEmitter } from "events";
 import * as StellarSdk from "@stellar/stellar-sdk";
@@ -37,6 +41,8 @@ jest.mock("../../src/services/sorobanCache", () => ({
   bustContractCache: jest.fn().mockResolvedValue(undefined),
 }));
 
+import fs from "fs";
+import path from "path";
 import { config } from "../../src/config";
 import { getDevicesForAccounts } from "../../src/services/deviceRegistry";
 import { sendPushToAll } from "../../src/services/pushSender";
@@ -45,15 +51,40 @@ import { bustContractCache } from "../../src/services/sorobanCache";
 import { getVerifiedEmail } from "../../src/services/emailVerification";
 import { sendRecoveryAlertEmail } from "../../src/services/emailNotifier";
 import { revokeAllSessions } from "../../src/utils/jwt";
-import { __testing, fetchSep30Signers } from "../../src/services/recoveryNotifier";
+import {
+  __testing,
+  fetchSep30Signers,
+  recoveryTopicFilters,
+  type RecoveryEvent,
+} from "../../src/services/recoveryNotifier";
 
-const { processEvent, pollEvents, extractTopicString, extractAddress, extractGuardianAddresses, setRedisClient } =
-  __testing;
+const { processEvent, pollEvents, decodeTopics, setRedisClient, setContract, setRpc } = __testing;
 
+interface Fixture {
+  source: string;
+  topic: string[];
+  value: string;
+}
+const FIXTURES = JSON.parse(
+  fs.readFileSync(path.join(__dirname, "../fixtures/recoveryEvents.json"), "utf8")
+) as Record<string, Fixture>;
+
+const CONTRACT = "CBGLPMNSM4FWMIZ6FFBSRN7FNVCHCI2SLZNODA27LEOXFPLWNYEAEP3K";
 const OWNER = StellarSdk.Keypair.random().publicKey();
-const G1 = StellarSdk.Keypair.random().publicKey();
-const G2 = StellarSdk.Keypair.random().publicKey();
-const CONTRACT = "CCONTRACT";
+const scv = (b64: string) => StellarSdk.xdr.ScVal.fromXDR(b64, "base64");
+const native = (b64: string) => StellarSdk.scValToNative(scv(b64));
+
+/** A getEvents-shaped event built from a real contract fixture. */
+function fixtureEvent(name: string, id = name): RecoveryEvent {
+  const f = FIXTURES[name];
+  if (!f) throw new Error(`no fixture for ${name}`);
+  return { id, contractId: CONTRACT, topic: f.topic.map(scv), value: scv(f.value), ledger: 1 };
+}
+
+// Addresses taken from the fixtures themselves.
+const [INITIATOR, NEW_ADMIN] = native(FIXTURES.recovery_initiated.value) as string[];
+const OTHER_GUARDIAN = native(FIXTURES.recovery_approved.value) as string;
+const OLD_ADMIN = (native(FIXTURES.recovery_completed.value) as { old_admin: string }).old_admin;
 
 function fakeRedis() {
   const keys = new Set<string>();
@@ -68,7 +99,7 @@ function fakeRedis() {
   };
 }
 
-/** Makes https.request answer with `body` (or fail with `error`). */
+/** Makes https.request answer with `body` (or fail with `error`) — SEP-30 only. */
 function respondWith(body: unknown, error?: Error) {
   mockRequest.mockImplementation((_opts: unknown, cb: (res: EventEmitter) => void) => {
     const req = new EventEmitter() as EventEmitter & { write: jest.Mock; end: () => void };
@@ -87,28 +118,21 @@ function respondWith(body: unknown, error?: Error) {
   });
 }
 
-const ev = (topic0: string, topic1: string, value: unknown, id = `${topic0}-${topic1}`) => ({
-  id,
-  contractId: CONTRACT,
-  topic: [
-    { type: "symbol", value: topic0 },
-    { type: "symbol", value: topic1 },
-  ],
-  value: { type: "vec", value },
-  ledger: 1,
-});
-
 const devicesByAccount: Record<string, Array<{ locale: string }>> = {};
 let redis: ReturnType<typeof fakeRedis>;
+const contract = { getAdmin: jest.fn(), getGuardians: jest.fn() };
 const originalSep30 = config.SEP30_SERVER_URL;
 
 beforeEach(() => {
   jest.clearAllMocks();
   redis = fakeRedis();
   setRedisClient(redis as never);
+  contract.getAdmin.mockResolvedValue(OWNER);
+  contract.getGuardians.mockResolvedValue([INITIATOR, OTHER_GUARDIAN, OWNER]);
+  setContract(contract);
+  for (const k of Object.keys(devicesByAccount)) delete devicesByAccount[k];
   devicesByAccount[OWNER] = [{ locale: "en" }];
-  devicesByAccount[G1] = [{ locale: "en" }];
-  devicesByAccount[G2] = [];
+  devicesByAccount[OTHER_GUARDIAN] = [{ locale: "en" }];
   (getDevicesForAccounts as jest.Mock).mockImplementation(async (accounts: string[]) =>
     accounts.flatMap((a) => devicesByAccount[a] ?? [])
   );
@@ -117,92 +141,119 @@ beforeEach(() => {
 
 afterAll(() => {
   setRedisClient(undefined);
+  setContract(undefined);
+  setRpc(undefined);
   (config as { SEP30_SERVER_URL?: string }).SEP30_SERVER_URL = originalSep30;
 });
 
+describe("decodeTopics (real contract XDR)", () => {
+  it.each(Object.keys(FIXTURES).filter((k) => k !== "migration_asset_untracked"))(
+    "decodes %s as (name, EVENT_VERSION)",
+    (name) => {
+      expect(decodeTopics(fixtureEvent(name))).toEqual({ name, second: 1 });
+    }
+  );
+
+  it("decodes the migration notice's two-symbol topic", () => {
+    expect(decodeTopics(fixtureEvent("migration_asset_untracked"))).toEqual({
+      name: "migration",
+      second: "asset_untracked",
+    });
+  });
+
+  it("returns no name for a non-symbol first topic", () => {
+    const e = { ...fixtureEvent("guardian_added"), topic: [StellarSdk.xdr.ScVal.scvU32(1)] };
+    expect(decodeTopics(e).name).toBeNull();
+  });
+});
+
 describe("processEvent", () => {
-  it("revokes the old admin's sessions on recovery_completed (#38)", async () => {
-    await processEvent({
-      id: "rec-done",
-      contractId: CONTRACT,
-      topic: [{ type: "symbol", value: "recovery_completed" }, { type: "u32", value: 1 as never }],
-      value: { type: "map", value: { old_admin: OWNER, new_admin: G1 } as never },
-      ledger: 1,
-    } as never);
-    expect(revokeAllSessions).toHaveBeenCalledWith(OWNER);
-    expect(sendPushToAll).not.toHaveBeenCalled();
-  });
-
-  it("emails the owner's verified address on recovery.initiated", async () => {
+  it("on recovery_initiated alerts the owner (the admin), emails them, and asks the other guardians", async () => {
     (getVerifiedEmail as jest.Mock).mockResolvedValue("owner@example.com");
-    await processEvent(ev("recovery", "initiated", { owner: OWNER, guardians: [G1] }, "rec-email"));
-    expect(getVerifiedEmail).toHaveBeenCalledWith(OWNER, {});
-    expect(sendRecoveryAlertEmail).toHaveBeenCalledWith("owner@example.com", "rec-email", "en");
-  });
+    await processEvent(fixtureEvent("recovery_initiated", "rec-1"));
 
-  it("sends no recovery email without a verified address, or for other events", async () => {
-    (getVerifiedEmail as jest.Mock).mockResolvedValue(null);
-    await processEvent(ev("recovery", "initiated", { owner: OWNER, guardians: [] }, "rec-none"));
-    (getVerifiedEmail as jest.Mock).mockResolvedValue("owner@example.com");
-    await processEvent(ev("recovery", "approved", { owner: OWNER }, "rec-approved"));
-    expect(sendRecoveryAlertEmail).not.toHaveBeenCalled();
-  });
-
-  it("alerts the owner and guardians on recovery.initiated", async () => {
-    await processEvent(ev("recovery", "initiated", { owner: OWNER, guardians: [G1, G2, OWNER] }));
     const calls = (sendPushToAll as jest.Mock).mock.calls;
     expect(calls).toHaveLength(2);
-    expect(calls[0][1]).toMatchObject({ title: "recovery.initiated.title", data: { topic0: "recovery", topic1: "initiated" } });
+    expect(calls[0][1]).toMatchObject({
+      title: "recovery.initiated.title",
+      data: { eventId: "rec-1", contractId: CONTRACT, event: "recovery_initiated" },
+    });
     expect(calls[1][1]).toMatchObject({ title: "guardian.approval_needed.title", data: { ownerAddress: OWNER } });
-    // The owner is never notified as a guardian.
-    expect(getDevicesForAccounts).toHaveBeenLastCalledWith([G1, G2], {});
+    // Neither the owner nor the guardian who started the recovery is asked to approve.
+    expect(getDevicesForAccounts).toHaveBeenLastCalledWith([OTHER_GUARDIAN], {});
+    expect(getVerifiedEmail).toHaveBeenCalledWith(OWNER, {});
+    expect(sendRecoveryAlertEmail).toHaveBeenCalledWith("owner@example.com", "rec-1", "en");
     expect(bustContractCache).toHaveBeenCalledWith(CONTRACT);
+    expect(NEW_ADMIN).not.toBe(OWNER);
   });
 
   it.each([
-    ["recovery", "approved"],
-    ["guardian", "added"],
-    ["guardian", "removed"],
-  ])("alerts only the owner on %s.%s", async (t0, t1) => {
-    await processEvent({ ...ev(t0, t1, null), value: { type: "address", value: OWNER } });
+    ["recovery_approved", "recovery.approved.title"],
+    ["guardian_added", "guardian.added.title"],
+    ["guardian_removed", "guardian.removed.title"],
+    ["guardian_change_proposed", "guardian.change_proposed.title"],
+  ])("alerts only the owner on %s", async (name, title) => {
+    await processEvent(fixtureEvent(name));
     expect(sendPushToAll).toHaveBeenCalledTimes(1);
-    expect((sendPushToAll as jest.Mock).mock.calls[0][1].title).toBe(`${t0}.${t1}.title`);
+    expect((sendPushToAll as jest.Mock).mock.calls[0][1].title).toBe(title);
+    expect(getDevicesForAccounts).toHaveBeenCalledWith([OWNER], {});
+    expect(sendRecoveryAlertEmail).not.toHaveBeenCalled();
+  });
+
+  it("revokes the old admin's sessions on recovery_completed (#38)", async () => {
+    await processEvent(fixtureEvent("recovery_completed"));
+    expect(revokeAllSessions).toHaveBeenCalledWith(OLD_ADMIN);
+    expect(sendPushToAll).not.toHaveBeenCalled();
+    expect(contract.getAdmin).not.toHaveBeenCalled();
+  });
+
+  it("delegates the migration notice with the decoded body", async () => {
+    await processEvent(fixtureEvent("migration_asset_untracked", "mig-1"));
+    expect(notifyAssetUntracked).toHaveBeenCalledWith(
+      native(FIXTURES.migration_asset_untracked.value),
+      { eventId: "mig-1", contractId: CONTRACT }
+    );
+    expect(sendPushToAll).not.toHaveBeenCalled();
+  });
+
+  it("ignores events it does not watch", async () => {
+    await processEvent(fixtureEvent("recovery_quorum_reached"));
+    await processEvent(fixtureEvent("guardian_change_cancelled"));
+    await processEvent(fixtureEvent("recovery_config_set"));
+    await processEvent(fixtureEvent("admin_transferred"));
+    expect(sendPushToAll).not.toHaveBeenCalled();
+    expect(revokeAllSessions).not.toHaveBeenCalled();
   });
 
   it("is idempotent per event id", async () => {
-    const e = { ...ev("guardian", "added", null), value: { type: "address", value: OWNER } };
-    await processEvent(e);
-    await processEvent(e);
+    await processEvent(fixtureEvent("guardian_added", "g-1"));
+    await processEvent(fixtureEvent("guardian_added", "g-1"));
     expect(sendPushToAll).toHaveBeenCalledTimes(1);
   });
 
-  it("delegates migration.asset_untracked", async () => {
-    await processEvent(ev("migration", "asset_untracked", [OWNER, "USDC", 1]));
-    expect(notifyAssetUntracked).toHaveBeenCalledWith(expect.anything(), { eventId: "migration-asset_untracked", contractId: CONTRACT });
-    expect(sendPushToAll).not.toHaveBeenCalled();
+  it("does not mark the event seen when the admin cannot be read, so a retry still alerts", async () => {
+    contract.getAdmin.mockRejectedValueOnce(new Error("rpc down"));
+    await expect(processEvent(fixtureEvent("recovery_initiated", "rec-retry"))).rejects.toThrow("rpc down");
+    expect(redis.set).not.toHaveBeenCalled();
+
+    await processEvent(fixtureEvent("recovery_initiated", "rec-retry"));
+    expect((sendPushToAll as jest.Mock).mock.calls[0][1].title).toBe("recovery.initiated.title");
   });
 
-  it("ignores unknown topics and events without an owner", async () => {
-    await processEvent({ ...ev("recovery", "cancelled", null), value: { type: "address", value: OWNER } });
-    await processEvent(ev("guardian", "added", 42));
-    expect(sendPushToAll).not.toHaveBeenCalled();
-  });
-
-  it("skips the guardian alert when no guardian list is present", async () => {
-    await processEvent({ ...ev("recovery", "initiated", null), value: { type: "address", value: OWNER } });
+  it("still alerts the owner when the guardian list cannot be read", async () => {
+    contract.getGuardians.mockRejectedValueOnce(new Error("rpc down"));
+    await expect(processEvent(fixtureEvent("recovery_initiated"))).resolves.toBeUndefined();
     expect(sendPushToAll).toHaveBeenCalledTimes(1);
   });
 
   it("surfaces a Redis failure", async () => {
     redis.set.mockRejectedValueOnce(new Error("redis down"));
-    await expect(processEvent(ev("guardian", "added", { owner: OWNER }))).rejects.toThrow("redis down");
+    await expect(processEvent(fixtureEvent("guardian_added"))).rejects.toThrow("redis down");
   });
 
   it("swallows cache-bust failures", async () => {
     (bustContractCache as jest.Mock).mockRejectedValueOnce(new Error("cache down"));
-    await expect(
-      processEvent({ ...ev("guardian", "removed", null), value: { type: "address", value: OWNER } })
-    ).resolves.toBeUndefined();
+    await expect(processEvent(fixtureEvent("guardian_removed"))).resolves.toBeUndefined();
   });
 
   describe("with a SEP-30 server", () => {
@@ -212,17 +263,16 @@ describe("processEvent", () => {
 
     it("alerts the owner about pending identity verification", async () => {
       respondWith({ signers: [{ key: "k", type: "email", weight: 1, identityVerified: false }] });
-      await processEvent({ ...ev("recovery", "initiated", null), value: { type: "address", value: OWNER } });
+      await processEvent(fixtureEvent("recovery_initiated"));
       const titles = (sendPushToAll as jest.Mock).mock.calls.map((c) => c[1].title);
       expect(titles).toContain("recovery.sep30.identity_pending.title");
     });
 
     it("keeps going when the SEP-30 lookup fails", async () => {
       respondWith(undefined, new Error("ECONNREFUSED"));
-      await expect(
-        processEvent({ ...ev("recovery", "initiated", null), value: { type: "address", value: OWNER } })
-      ).resolves.toBeUndefined();
-      expect(sendPushToAll).toHaveBeenCalledTimes(1);
+      await expect(processEvent(fixtureEvent("recovery_initiated"))).resolves.toBeUndefined();
+      const titles = (sendPushToAll as jest.Mock).mock.calls.map((c) => c[1].title);
+      expect(titles).toEqual(["recovery.initiated.title", "guardian.approval_needed.title"]);
     });
 
     it("fetchSep30Signers throws on a server error payload", async () => {
@@ -238,49 +288,41 @@ describe("processEvent", () => {
 });
 
 describe("pollEvents", () => {
-  it("returns events and the latest ledger", async () => {
-    respondWith({ result: { events: [ev("guardian", "added", OWNER)], latestLedger: 99 } });
-    const out = await pollEvents(10);
-    expect(out?.latestLedger).toBe(99);
-    expect(out?.events).toHaveLength(1);
-    const sent = JSON.parse(mockRequest.mock.results[0].value.write.mock.calls[0][0]);
-    expect(sent.params.startLedger).toBe(10);
-    expect(sent.params.filters[0].contractIds).toEqual([config.GLOBE_WALLET_CONTRACT_ID]);
+  const rpc = { getLatestLedger: jest.fn(), getEvents: jest.fn() };
+  beforeEach(() => setRpc(rpc as never));
+
+  it("filters on the XDR (name, *) topics in chunks of at most five", async () => {
+    rpc.getEvents.mockResolvedValue({ events: [], latestLedger: 99 });
+    await pollEvents(10);
+    const req = rpc.getEvents.mock.calls[0][0];
+    expect(req.startLedger).toBe(10);
+    for (const f of req.filters) {
+      expect(f.contractIds).toEqual([config.GLOBE_WALLET_CONTRACT_ID]);
+      expect(f.topics.length).toBeLessThanOrEqual(5);
+    }
+    const all = req.filters.flatMap((f: { topics: string[][] }) => f.topics);
+    expect(all).toEqual(recoveryTopicFilters());
+    // The recovery_initiated filter is the contract's real topic[0] XDR.
+    expect(all).toContainEqual([FIXTURES.recovery_initiated.topic[0], "*"]);
+    expect(rpc.getLatestLedger).not.toHaveBeenCalled();
   });
 
-  it("throws on an RPC error", async () => {
-    respondWith({ error: { message: "start ledger too old" } });
-    await expect(pollEvents(1)).rejects.toThrow("Soroban RPC error: start ledger too old");
+  it("starts from the latest ledger on the first poll and maps events", async () => {
+    rpc.getLatestLedger.mockResolvedValue({ sequence: 500 });
+    const e = fixtureEvent("guardian_added", "0001-1");
+    rpc.getEvents.mockResolvedValue({
+      latestLedger: 501,
+      events: [{ ...e, contractId: new StellarSdk.Contract(CONTRACT) }],
+    });
+    const out = await pollEvents(0);
+    expect(rpc.getEvents.mock.calls[0][0].startLedger).toBe(500);
+    expect(out?.latestLedger).toBe(501);
+    expect(out?.events[0]).toMatchObject({ id: "0001-1", contractId: CONTRACT });
+    expect(decodeTopics(out!.events[0]).name).toBe("guardian_added");
   });
 
-  it("throws on a transport error", async () => {
-    respondWith(undefined, new Error("socket hang up"));
-    await expect(pollEvents(1)).rejects.toThrow("socket hang up");
-  });
-
-  it("throws on a non-JSON body", async () => {
-    respondWith("<html>bad gateway</html>");
-    await expect(pollEvents(1)).rejects.toThrow();
-  });
-});
-
-describe("parsers", () => {
-  it("extractTopicString", () => {
-    expect(extractTopicString({ type: "symbol", value: "recovery" })).toBe("recovery");
-    expect(extractTopicString({ type: "u32", value: 1 })).toBeNull();
-    expect(extractTopicString(undefined)).toBeNull();
-  });
-
-  it("extractAddress", () => {
-    expect(extractAddress({ type: "address", value: OWNER })).toBe(OWNER);
-    expect(extractAddress({ type: "map", value: { address: OWNER } })).toBe(OWNER);
-    expect(extractAddress({ type: "map", value: { owner: OWNER } })).toBe(OWNER);
-    expect(extractAddress({ type: "u32", value: 3 })).toBeNull();
-  });
-
-  it("extractGuardianAddresses", () => {
-    expect(extractGuardianAddresses({ type: "vec", value: [G1, "CNOTG", 5] })).toEqual([G1]);
-    expect(extractGuardianAddresses({ type: "map", value: { owner: OWNER, guardians: [G2] } })).toEqual([G2]);
-    expect(extractGuardianAddresses({ type: "void", value: null })).toEqual([]);
+  it("propagates RPC errors to the poll loop", async () => {
+    rpc.getEvents.mockRejectedValue(new Error("start ledger too old"));
+    await expect(pollEvents(1)).rejects.toThrow("start ledger too old");
   });
 });

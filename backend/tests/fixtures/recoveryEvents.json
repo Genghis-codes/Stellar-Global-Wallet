@@ -1,0 +1,90 @@
+{
+  "guardian_added": {
+    "source": "emitted by the globe-wallet contract (contract/contracts/globe-wallet, soroban-sdk 30 testutils env.events())",
+    "topic": [
+      "AAAADwAAAA5ndWFyZGlhbl9hZGRlZAAA",
+      "AAAAAwAAAAE="
+    ],
+    "value": "AAAAEgAAAAEAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAw=="
+  },
+  "guardian_removed": {
+    "source": "emitted by the globe-wallet contract (contract/contracts/globe-wallet, soroban-sdk 30 testutils env.events())",
+    "topic": [
+      "AAAADwAAABBndWFyZGlhbl9yZW1vdmVk",
+      "AAAAAwAAAAE="
+    ],
+    "value": "AAAAEgAAAAEAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAABg=="
+  },
+  "recovery_config_set": {
+    "source": "emitted by the globe-wallet contract (contract/contracts/globe-wallet, soroban-sdk 30 testutils env.events())",
+    "topic": [
+      "AAAADwAAABNyZWNvdmVyeV9jb25maWdfc2V0AA==",
+      "AAAAAwAAAAE="
+    ],
+    "value": "AAAAEAAAAAEAAAACAAAAAwAAAAIAAAADAABDgA=="
+  },
+  "guardian_change_proposed": {
+    "source": "emitted by the globe-wallet contract (contract/contracts/globe-wallet, soroban-sdk 30 testutils env.events())",
+    "topic": [
+      "AAAADwAAABhndWFyZGlhbl9jaGFuZ2VfcHJvcG9zZWQ=",
+      "AAAAAwAAAAE="
+    ],
+    "value": "AAAAEAAAAAEAAAADAAAAEgAAAAEAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAABwAAAAAAAAABAAAAAwAAQ4A="
+  },
+  "guardian_change_cancelled": {
+    "source": "emitted by the globe-wallet contract (contract/contracts/globe-wallet, soroban-sdk 30 testutils env.events())",
+    "topic": [
+      "AAAADwAAABlndWFyZGlhbl9jaGFuZ2VfY2FuY2VsbGVkAAAA",
+      "AAAAAwAAAAE="
+    ],
+    "value": "AAAAEAAAAAEAAAACAAAAEgAAAAEAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAABwAAAAAAAAAB"
+  },
+  "recovery_initiated": {
+    "source": "emitted by the globe-wallet contract (contract/contracts/globe-wallet, soroban-sdk 30 testutils env.events())",
+    "topic": [
+      "AAAADwAAABJyZWNvdmVyeV9pbml0aWF0ZWQAAA==",
+      "AAAAAwAAAAE="
+    ],
+    "value": "AAAAEAAAAAEAAAACAAAAEgAAAAEAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAwAAABIAAAABAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAg="
+  },
+  "recovery_quorum_reached": {
+    "source": "emitted by the globe-wallet contract (contract/contracts/globe-wallet, soroban-sdk 30 testutils env.events())",
+    "topic": [
+      "AAAADwAAABdyZWNvdmVyeV9xdW9ydW1fcmVhY2hlZAA=",
+      "AAAAAwAAAAE="
+    ],
+    "value": "AAAAEAAAAAEAAAACAAAAEgAAAAEAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAACAAAAAMAAEOA"
+  },
+  "recovery_approved": {
+    "source": "emitted by the globe-wallet contract (contract/contracts/globe-wallet, soroban-sdk 30 testutils env.events())",
+    "topic": [
+      "AAAADwAAABFyZWNvdmVyeV9hcHByb3ZlZAAAAA==",
+      "AAAAAwAAAAE="
+    ],
+    "value": "AAAAEgAAAAEAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAABA=="
+  },
+  "admin_transferred": {
+    "source": "emitted by the globe-wallet contract (contract/contracts/globe-wallet, soroban-sdk 30 testutils env.events())",
+    "topic": [
+      "AAAADwAAABFhZG1pbl90cmFuc2ZlcnJlZAAAAA==",
+      "AAAAAwAAAAE="
+    ],
+    "value": "AAAAEAAAAAEAAAACAAAAEgAAAAEAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAQAAABIAAAABAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAg="
+  },
+  "recovery_completed": {
+    "source": "emitted by the globe-wallet contract (contract/contracts/globe-wallet, soroban-sdk 30 testutils env.events())",
+    "topic": [
+      "AAAADwAAABJyZWNvdmVyeV9jb21wbGV0ZWQAAA==",
+      "AAAAAwAAAAE="
+    ],
+    "value": "AAAAEQAAAAEAAAAGAAAADwAAABNhcHByb3ZpbmdfZ3VhcmRpYW5zAAAAABAAAAABAAAAAgAAABIAAAABAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAMAAAASAAAAAQAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAEAAAADwAAAAtleGVjdXRlZF9hdAAAAAADAABDgQAAAA8AAAAJbmV3X2FkbWluAAAAAAAAEgAAAAEAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAACAAAAA8AAAAJb2xkX2FkbWluAAAAAAAAEgAAAAEAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAQAAAA8AAAAIcmVhZHlfYXQAAAADAABDgAAAAA8AAAAJdGhyZXNob2xkAAAAAAAAAwAAAAI="
+  },
+  "migration_asset_untracked": {
+    "source": "constructed with @stellar/stellar-sdk to the shape in globe-wallet migrate_user_assets: topics (Symbol migration, Symbol asset_untracked), body (user, code, limit)",
+    "topic": [
+      "AAAADwAAAAltaWdyYXRpb24AAAA=",
+      "AAAADwAAAA9hc3NldF91bnRyYWNrZWQA"
+    ],
+    "value": "AAAAEAAAAAEAAAADAAAAEgAAAAAAAAAA6kpsY+KcUgq+9VB7Ey7F+ZVHdq6+vnuSQh7qaRRG0iwAAAAOAAAABFVTREMAAAAKAAAAAAAAAAAAAAAAAExLQA=="
+  }
+}

@@ -13,6 +13,8 @@
 
   "guardian.removed.title": "Guardian removed from your wallet",
   "guardian.removed.body": "A guardian has been removed from your wallet's recovery configuration.",
+  "guardian.change_proposed.title": "Guardian change queued on your wallet",
+  "guardian.change_proposed.body": "A change to your wallet's guardians has been scheduled. If you did not make it, cancel it before the timelock ends.",
 
   "migration.asset_untracked.title": "Asset removed from your wallet list",
   "migration.asset_untracked.body": "{asset} was removed from your asset list during a wallet upgrade. You can add it back at any time.",
