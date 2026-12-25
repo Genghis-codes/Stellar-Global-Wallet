@@ -27,7 +27,6 @@ import {
   buildReclaimClaimableBalanceTransaction,
   evaluateClaimableBalancePredicate,
 } from "../../src/services/stellar";
-import { ChannelAccountPool } from "../../src/services/channelAccountPool";
 
 const e2eEnabled = process.env.E2E_TESTNET === "1";
 const maybeDescribe = e2eEnabled ? describe : describe.skip;
@@ -250,48 +249,6 @@ maybeDescribe("testnet e2e: claimable balances (#289)", () => {
     reclaimTx.sign(sponsor);
     const reclaimResult = await server.submitTransaction(reclaimTx);
     expect(reclaimResult.successful).toBe(true);
-  });
-});
-
-maybeDescribe("testnet e2e: channel account pool (#292)", () => {
-  it("leases distinct channel accounts and wraps submissions in fee-bump transactions", async () => {
-    const treasury = await fundTestnetAccount();
-    const channels = await Promise.all([fundTestnetAccount(), fundTestnetAccount()]);
-    const pool = new ChannelAccountPool({
-      channelSecrets: channels.map((c) => c.secret()),
-      treasurySecret: treasury.secret(),
-      networkPassphrase: config.NETWORK_PASSPHRASE,
-      horizonUrl: config.HORIZON_URL,
-    });
-
-    const [leaseA, leaseB] = await Promise.all([pool.acquire(), pool.acquire()]);
-    expect(leaseA.publicKey).not.toBe(leaseB.publicKey);
-
-    const destination = await fundTestnetAccount();
-    const channelAccount = await withRetries(() => server.loadAccount(leaseA.publicKey));
-    const innerTx = new StellarSdk.TransactionBuilder(channelAccount, {
-      fee: StellarSdk.BASE_FEE,
-      networkPassphrase: config.NETWORK_PASSPHRASE,
-    })
-      .addOperation(
-        StellarSdk.Operation.payment({
-          destination: destination.publicKey(),
-          asset: StellarSdk.Asset.native(),
-          amount: "1",
-        })
-      )
-      .setTimeout(30)
-      .build();
-    innerTx.sign(StellarSdk.Keypair.fromSecret(leaseA.secret));
-
-    const feeBump = pool.wrapFeeBump(innerTx);
-    feeBump.sign(StellarSdk.Keypair.fromSecret(treasury.secret()));
-
-    const result = await server.submitTransaction(feeBump);
-    expect(result.successful).toBe(true);
-
-    await leaseA.release();
-    await leaseB.release();
   });
 });
 

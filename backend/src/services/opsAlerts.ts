@@ -24,9 +24,6 @@ export type OpsAlertKind =
   | "upgrade_proposed"
   | "upgrade_executed"
   | "upgrade_wasm_missing"
-  | "channel_pool_exhausted"
-  | "channel_topup_failed"
-  | "channel_fee_bump_failed"
   | "fee_sponsor_budget_alert"
   | "fee_sponsor_abuse_blocked";
 
@@ -59,7 +56,6 @@ export interface OpsAlertRouterOptions {
 const CRITICAL_KINDS = new Set<OpsAlertKind>([
   "upgrade_proposed",
   "upgrade_wasm_missing",
-  "channel_pool_exhausted",
   "ttl_budget_exhausted",
 ]);
 
