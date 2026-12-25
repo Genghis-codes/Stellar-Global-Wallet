@@ -6,6 +6,7 @@ jest.mock("../../src/services/sorobanCache", () => ({
   ...jest.requireActual("../../src/services/sorobanCache"),
   markPendingTransaction: jest.fn(async () => undefined),
   clearPendingTransaction: jest.fn(async () => undefined),
+  bustContractCache: jest.fn(async () => undefined),
 }));
 import { SorobanService } from "../../src/services/soroban";
 import { SorobanSimulationError, SorobanTransactionError } from "../../src/services/sorobanErrors";

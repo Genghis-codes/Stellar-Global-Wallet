@@ -58,6 +58,7 @@ jest.mock("../../src/services/sorobanCache", () => ({
   setCachedSimulate: jest.fn(async () => undefined),
   markPendingTransaction: jest.fn(async () => undefined),
   clearPendingTransaction: jest.fn(async () => undefined),
+  bustContractCache: jest.fn(async () => undefined),
 }));
 
 import { createApp } from "../../src/app";
