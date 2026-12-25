@@ -19,13 +19,13 @@
   --primary: #3b5bfd;
   --primary-foreground: #ffffff;
   --primary-hover: #2f4ae0;
-  --success: #12805c;
+  --success: #0f7655; /* 4.98:1 on --success-soft (was 4.36) */
   --success-soft: #def7ec;
   --warning: #a15c07;
   --warning-soft: #fdf3d8;
-  --danger: #c8302f;
+  --danger: #bd2c2b; /* 4.88:1 on --danger-soft (was 4.43) */
   --danger-soft: #fde4e3;
-  --info: #1d6fb8;
+  --info: #1b68ad; /* 4.95:1 on --info-soft (was 4.47) */
   --info-soft: #e0efff;
   --overlay: rgb(15 23 42 / 0.5);
   /* Chart series (validated for CVD separation and 3:1 contrast on the surface). */
