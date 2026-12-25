@@ -8,7 +8,7 @@ info:
     floating point precision loss (Stellar uses 7 decimal places, see
     [SEP-0001](https://github.com/stellar/stellar-protocol/blob/master/ecosystem/sep-0001.md)).
 servers:
-  - url: http://localhost:3000/api/v1
+  - url: http://localhost:4000/api/v1
     description: Local development
   - url: https://api.stellar-wallet.example/api/v1
     description: Production
@@ -1428,7 +1428,7 @@ paths:
           $ref: '#/components/responses/Unauthorized'
   /accounts/{account}/contacts:
     servers:
-      - url: http://localhost:3000/api
+      - url: http://localhost:4000/api
       - url: https://api.stellar-wallet.example/api
     get:
       tags: [account]
@@ -1456,7 +1456,7 @@ paths:
           description: The path account is not the caller
   /accounts/{account}/contacts/{id}:
     servers:
-      - url: http://localhost:3000/api
+      - url: http://localhost:4000/api
       - url: https://api.stellar-wallet.example/api
     put:
       tags: [account]
