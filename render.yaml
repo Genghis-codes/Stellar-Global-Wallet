@@ -101,15 +101,11 @@ services:
       - key: SHUTDOWN_TIMEOUT_MS
         value: "25000"
       # Secrets management (#283): select the secret provider backend.
-      # `env` reads from process env (default); `vault` / `aws-sm` pull from
-      # the external store and support hot reload of rotated values.
+      # `env` reads from process env (default); `vault` / `aws-sm` load the
+      # rotatable secrets from the external store at boot (restart to pick
+      # up a rotation).
       - key: SECRET_PROVIDER
         value: env
-      # Hot reload (#283): poll interval (ms) for rotated secrets. 0 disables
-      # polling; the provider is still re-read on demand. Rotation therefore
-      # does not require a redeploy.
-      - key: SECRET_REFRESH_INTERVAL_MS
-        value: "60000"
       # Sponsor keys in KMS (#283): when set, sponsor signing is delegated to
       # a remote KMS signer instead of holding the raw key in process memory.
       - key: SPONSOR_KMS_KEY_ID

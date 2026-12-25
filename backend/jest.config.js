@@ -6,7 +6,7 @@ module.exports = {
   testMatch: ["**/*.test.ts"],
   // `npm test -- --coverage` reports every service, including the notifier
   // workers and transaction builders that are now unit-tested (#381, #383, #384).
-  collectCoverageFrom: ["src/**/*.ts", "!src/**/*.d.ts", "!src/index.ts"],
+  collectCoverageFrom: ["src/**/*.ts", "!src/**/*.d.ts", "!src/index.ts", "!src/server.ts"],
   // tests/e2e/* hit real testnet or local quickstart (see jest.e2e*.config.js),
   // and toxiproxyChaos.test.ts requires a live Toxiproxy compose stack (see
   // jest.chaos.config.js). Excluded here so `npm test` stays fast and hermetic;
