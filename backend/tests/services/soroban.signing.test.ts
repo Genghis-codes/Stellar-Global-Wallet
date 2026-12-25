@@ -1,4 +1,13 @@
 import * as StellarSdk from "@stellar/stellar-sdk";
+
+// Read-your-writes markers live in Redis; keep the unit under test off the
+// network (a real client also stalls under the fake timers used below).
+jest.mock("../../src/services/sorobanCache", () => ({
+  ...jest.requireActual("../../src/services/sorobanCache"),
+  markPendingTransaction: jest.fn(async () => undefined),
+  clearPendingTransaction: jest.fn(async () => undefined),
+}));
+
 import { SorobanService } from "../../src/services/soroban";
 import {
   SorobanRebuildRequiredError,
@@ -153,9 +162,9 @@ describe("SorobanService.submitSigned (issue #4)", () => {
 
   function failedSend(resultCode: "txSorobanInvalid" | "txTooLate" | "txBadSeq" | "txInsufficientBalance") {
     const result = new xdr.TransactionResult({
-      feeCharged: new xdr.Int64(0),
+      feeCharged: xdr.Int64.fromString("0"),
       result: xdr.TransactionResultResult[resultCode](),
-      ext: new xdr.TransactionResultExt(0),
+      ext: xdr.TransactionResultExt.v0(),
     });
     return sendResponse("ERROR", { errorResult: result });
   }
