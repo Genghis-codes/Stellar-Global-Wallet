@@ -1,7 +1,7 @@
 # Error Examples
 
 This document describes the error-case examples that are included in the
-OpenAPI spec (`backend/docs/openapi.yaml`) and how to exercise them with the
+OpenAPI fragments (`backend/docs/openapi-errors.yaml`, referenced from `backend/docs/openapi.yaml`) and how to exercise them with the
 mock server.
 
 ## Running the mock server

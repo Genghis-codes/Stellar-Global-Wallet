@@ -89,7 +89,7 @@ p95 response time ≤ 800 ms against testnet under normal conditions.
 
 ## OpenAPI
 
-The route must be documented in `backend/docs/openapi.yaml` in the same PR. See the existing price and balance entries as a style reference.
+The route must be documented in `backend/openapi.yaml` in the same PR. See the existing price and balance entries as a style reference.
 
 ## Acceptance Criteria
 
