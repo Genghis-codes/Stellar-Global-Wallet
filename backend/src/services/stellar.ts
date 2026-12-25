@@ -149,10 +149,6 @@ export class StellarService {
     if (this.builtTxs) await this.builtTxs.record(tx, intent);
   }
 
-  generateKeypair(): StellarSdk.Keypair {
-    return StellarSdk.Keypair.random();
-  }
-
   // -------------------------------------------------------------------------
   // Delegates — implementations live in the stellar*Ops modules.
   // -------------------------------------------------------------------------
@@ -224,16 +220,6 @@ export class StellarService {
 
   async destinationRequiresMemo(publicKey: string): Promise<boolean> {
     return accountReads.destinationRequiresMemo(this, publicKey);
-  }
-
-  async sendPayment(params: {
-    sourceSecretKey: string;
-    destinationPublicKey: string;
-    amount: string;
-    asset?: string;
-    memo?: string;
-  }) {
-    return sendOps.sendPayment(this, params);
   }
 
   async resolveSendOperation(
@@ -323,30 +309,6 @@ export class StellarService {
     yield* activityReads.iteratePaymentsForExport(this, publicKey, options);
   }
 
-  async pathPaymentStrictSend(params: {
-    sourceSecretKey: string;
-    destinationPublicKey: string;
-    sendAmount: string;
-    destAsset: string;
-    destMin: string;
-    path?: string[];
-    memo?: string;
-  }) {
-    return pathPayments.pathPaymentStrictSend(this, params);
-  }
-
-  async pathPaymentStrictReceive(params: {
-    sourceSecretKey: string;
-    destinationPublicKey: string;
-    destAmount: string;
-    destAsset: string;
-    sendMax: string;
-    path?: string[];
-    memo?: string;
-  }) {
-    return pathPayments.pathPaymentStrictReceive(this, params);
-  }
-
   async findStrictSendPaths(params: {
     sourceAmount: string;
     sourceAsset?: string;
@@ -363,16 +325,6 @@ export class StellarService {
     destinationPublicKey?: string;
   }): Promise<unknown[]> {
     return accountReads.findStrictReceivePaths(this, params);
-  }
-
-  async buildPartialTransaction(params: {
-    sourceSecretKey: string;
-    destinationPublicKey: string;
-    amount: string;
-    asset?: string;
-    memo?: string;
-  }): Promise<{ xdr: string; hash: string; operationType: SendOperationType }> {
-    return sendOps.buildPartialTransaction(this, params);
   }
 
   /**

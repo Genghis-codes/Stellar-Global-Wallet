@@ -206,10 +206,6 @@ jest.mock("../../src/services/idempotency", () => ({
   cacheResult: jest.fn(async () => undefined),
 }));
 
-jest.mock("../../src/services/auditLog", () => ({
-  logKeypairIssuance: jest.fn().mockResolvedValue(undefined),
-}));
-
 jest.mock("../../src/services/activityFeed", () => ({
   getUnifiedActivityFeed: jest.fn().mockResolvedValue({ items: [], nextCursor: null }),
 }));

@@ -134,7 +134,7 @@ describe("Upstream Horizon & Soroban RPC response validation (#294)", () => {
       ).rejects.toBeInstanceOf(UpstreamValidationError);
     });
 
-    it("fails closed in destinationRequiresMemo and accountRequiresMemo on malformed SEP-29 data_attr", async () => {
+    it("fails closed in destinationRequiresMemo, buildPayment and accountRequiresMemo on malformed SEP-29 data_attr", async () => {
       const stellar = new StellarService();
       const source = StellarSdk.Keypair.random();
       const destination = StellarSdk.Keypair.random().publicKey();
@@ -150,8 +150,8 @@ describe("Upstream Horizon & Soroban RPC response validation (#294)", () => {
         UpstreamValidationError
       );
       await expect(
-        stellar.sendPayment({
-          sourceSecretKey: source.secret(),
+        stellar.buildPayment({
+          sourcePublicKey: source.publicKey(),
           destinationPublicKey: destination,
           amount: "5",
         })

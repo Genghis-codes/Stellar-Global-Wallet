@@ -13,7 +13,6 @@ import {
   SetOptionsResult,
   simulateSetOptions,
 } from "../services/setOptions";
-import { deprecated } from "../middleware/deprecated";
 import { assertValidRequest, rejectUnknownBodyFields } from "../middleware/requestValidation";
 import {
   AccountSigners,
@@ -22,7 +21,6 @@ import {
   verifiedSigners,
   weightOf,
 } from "../services/pendingTxs";
-import { logKeypairIssuance } from "../services/auditLog";
 import { StellarService } from "../services/stellar";
 import { isGAddress, publicKeyMessage, destinationMessage } from "../utils/stellarAddress";
 import { isValidIssuedAsset, validatePathAssets } from "../validation/stellarAsset";
@@ -34,37 +32,15 @@ import {
 } from "@globe-wallet/sdk";
 import * as StellarSdk from "@stellar/stellar-sdk";
 import { buildSep7PayUri, parseSep7PayUri } from "../services/wallet/sep7";
-import { runIdempotentSubmission } from "../services/wallet/idempotentSubmission";
 import { shutdownManager } from "../services/shutdown";
 import { createClientSigningRouter } from "./clientSigning";
-
-/**
- * Validate, run the idempotent submission and respond with `{ hash, successful }`.
- * The key/fingerprint rules live in services/wallet/idempotentSubmission.
- */
-async function handleIdempotentRequest(
-  req: Request,
-  res: Response,
-  next: NextFunction,
-  secretKey: string | undefined,
-  execute: () => Promise<{ hash: string; successful: boolean }>
-) {
-  try {
-    assertValidRequest(req);
-    const result = await runIdempotentSubmission(
-      { idempotencyKey: req.body.idempotencyKey, secretKey, body: req.body },
-      execute
-    );
-    res.json(result);
-  } catch (err) {
-    next(err);
-  }
-}
+import { previewTransaction } from "../services/transactionEnvelope";
 
 /** Wallet routes exempt from the router-wide body-actor check (see below). */
 export const SELF_SCOPED_WALLET_ROUTES: readonly RegExp[] = [
   /^\/submit$/,
   /^\/submit-multisig$/,
+  /^\/preview$/,
   /^\/fee-bump$/,
   /^\/payment-requests(?:\/parse)?$/,
   /^\/paths\/strict-(?:send|receive)$/,
@@ -74,20 +50,6 @@ export const SELF_SCOPED_WALLET_ROUTES: readonly RegExp[] = [
 
 export function createWalletRouter(stellar: StellarService): Router {
   const walletRouter = Router();
-
-  const deprecatedRoutes: Record<string, string> = {
-    "/send": "POST /api/v1/wallet/send",
-    "/path-payment-strict-send": "POST /api/v1/wallet/path-payment-strict-send",
-    "/path-payment-strict-receive": "POST /api/v1/wallet/path-payment-strict-receive",
-    "/partial-transaction": "POST /api/v1/wallet/partial-transaction",
-    "/keypair": "POST /api/v1/wallet/keypair",
-  };
-  walletRouter.use((req, res, next) => {
-    if (req.method !== "POST") return next();
-    const route = deprecatedRoutes[req.path];
-    if (route) return deprecated(route)(req, res, next);
-    return next();
-  });
 
   walletRouter.use(jwtAuth);
   // #33 — a token for account A cannot act for account B. Routes that act
@@ -212,27 +174,6 @@ export function createWalletRouter(stellar: StellarService): Router {
     }
   );
 
-  walletRouter.post(
-    "/send",
-    body("sourceSecretKey").isLength({ min: 56, max: 56 }),
-    body("destinationPublicKey")
-      .isLength({ min: 56, max: 56 })
-      .bail()
-      .custom(isGAddress)
-      .withMessage(destinationMessage),
-    body("amount").isDecimal({ decimal_digits: "0,7" }),
-    body("asset").optional().isString(),
-    // Stellar's MEMO_TEXT limit is 28 *bytes* once UTF-8 encoded, not 28
-    // characters — `isLength({ max: 28 })` (the previous check here) counts
-    // characters, so it wrongly accepted e.g. a 20-character memo full of
-    // emoji/CJK text that's well over 28 bytes and would be rejected
-    // on-chain. See packages/sdk/src/validate/memo.ts (#103).
-    body("memo").optional().isString().custom(isValidMemoText).withMessage(memoTextMessage),
-    body("idempotencyKey").optional().isString().isLength({ max: 255 }),
-    (req, res, next) =>
-      handleIdempotentRequest(req, res, next, req.body.sourceSecretKey, () => stellar.sendPayment(req.body))
-  );
-
   // #64 — read-only pre-signing checks. Takes the source *public* key (the
   // client hasn't signed anything yet) and returns every reason the send
   // would fail or lose funds, so the UI can warn before the user signs.
@@ -267,6 +208,24 @@ export function createWalletRouter(stellar: StellarService): Router {
           memo,
         });
         res.json(result);
+      } catch (err) {
+        next(err);
+      }
+    }
+  );
+
+  // #272 — decode an envelope (signed or not) into human-readable intents
+  // and risk flags (signer changes, allowance approvals, unknown contracts,
+  // account merges) so the wallet can show them before the user signs.
+  // Read-only: nothing is stored or submitted.
+  walletRouter.post(
+    "/preview",
+    rejectUnknownBodyFields(["xdr"]),
+    body("xdr").isString().isLength({ min: 1, max: 60_000 }),
+    (req, res, next) => {
+      try {
+        assertValidRequest(req);
+        res.json(previewTransaction(req.body.xdr, config.NETWORK_PASSPHRASE));
       } catch (err) {
         next(err);
       }
@@ -321,68 +280,6 @@ export function createWalletRouter(stellar: StellarService): Router {
           config.NETWORK_PASSPHRASE
         );
         res.json(result);
-      } catch (err) {
-        next(err);
-      }
-    }
-  );
-
-  walletRouter.post(
-    "/path-payment-strict-send",
-    body("sourceSecretKey").isLength({ min: 56, max: 56 }),
-    body("destinationPublicKey")
-      .isLength({ min: 56, max: 56 })
-      .bail()
-      .custom(isGAddress)
-      .withMessage(destinationMessage),
-    body("sendAmount").custom(isValidStellarAmount).withMessage(amountMessage),
-    body("destAsset")
-      .custom((asset: unknown) => asset === "XLM" || isValidIssuedAsset(asset))
-      .withMessage('destAsset must be "XLM" or CODE:ISSUER'),
-    body("destMin").custom(isValidStellarAmount).withMessage(amountMessage),
-    body("path")
-      .optional()
-      .custom((path: unknown) => {
-        validatePathAssets(path);
-        return true;
-      }),
-    body("memo").optional().isString().custom(isValidMemoText).withMessage(memoTextMessage),
-    async (req, res, next) => {
-      try {
-        assertValidRequest(req);
-        const result = await stellar.pathPaymentStrictSend(req.body);
-        res.json({ hash: result.hash, successful: result.successful });
-      } catch (err) {
-        next(err);
-      }
-    }
-  );
-
-  walletRouter.post(
-    "/path-payment-strict-receive",
-    body("sourceSecretKey").isLength({ min: 56, max: 56 }),
-    body("destinationPublicKey")
-      .isLength({ min: 56, max: 56 })
-      .bail()
-      .custom(isGAddress)
-      .withMessage(destinationMessage),
-    body("destAmount").custom(isValidStellarAmount).withMessage(amountMessage),
-    body("destAsset")
-      .custom((asset: unknown) => asset === "XLM" || isValidIssuedAsset(asset))
-      .withMessage('destAsset must be "XLM" or CODE:ISSUER'),
-    body("sendMax").custom(isValidStellarAmount).withMessage(amountMessage),
-    body("path")
-      .optional()
-      .custom((path: unknown) => {
-        validatePathAssets(path);
-        return true;
-      }),
-    body("memo").optional().isString().custom(isValidMemoText).withMessage(memoTextMessage),
-    async (req, res, next) => {
-      try {
-        assertValidRequest(req);
-        const result = await stellar.pathPaymentStrictReceive(req.body);
-        res.json({ hash: result.hash, successful: result.successful });
       } catch (err) {
         next(err);
       }
@@ -557,33 +454,6 @@ export function createWalletRouter(stellar: StellarService): Router {
   );
 
   walletRouter.post(
-    "/partial-transaction",
-    body("sourceSecretKey").isLength({ min: 56, max: 56 }),
-    body("destinationPublicKey")
-      .isLength({ min: 56, max: 56 })
-      .bail()
-      .custom(isGAddress)
-      .withMessage(destinationMessage),
-    body("amount").isDecimal({ decimal_digits: "0,7" }),
-    body("asset").optional().isString(),
-    // Stellar's MEMO_TEXT limit is 28 *bytes* once UTF-8 encoded, not 28
-    // characters — `isLength({ max: 28 })` (the previous check here) counts
-    // characters, so it wrongly accepted e.g. a 20-character memo full of
-    // emoji/CJK text that's well over 28 bytes and would be rejected
-    // on-chain. See packages/sdk/src/validate/memo.ts (#103).
-    body("memo").optional().isString().custom(isValidMemoText).withMessage(memoTextMessage),
-    async (req, res, next) => {
-      try {
-        assertValidRequest(req);
-        const result = await stellar.buildPartialTransaction(req.body);
-        res.json(result);
-      } catch (err) {
-        next(err);
-      }
-    }
-  );
-
-  walletRouter.post(
     "/paths/strict-send",
     body("sourceAmount").isDecimal({ decimal_digits: "0,7" }),
     body("sourceAsset").optional().isString(),
@@ -683,23 +553,6 @@ export function createWalletRouter(stellar: StellarService): Router {
       }
     }
   );
-
-  // #88 — audit entries are tied to the authenticated caller (the JWT
-  // subject), not an x-api-key header that Bearer clients never send.
-  walletRouter.post("/keypair", async (req, res, next) => {
-    try {
-      const keypair = stellar.generateKeypair();
-      const publicKey = keypair.publicKey();
-      const secretKey = keypair.secret();
-      await logKeypairIssuance(req.user?.sub ?? "anonymous", publicKey);
-      // The body contains a secret seed: forbid any browser/proxy caching.
-      res.set("Cache-Control", "no-store");
-      res.set("Pragma", "no-cache");
-      res.json({ publicKey, secretKey });
-    } catch (err) {
-      next(err);
-    }
-  });
 
   return walletRouter;
 }

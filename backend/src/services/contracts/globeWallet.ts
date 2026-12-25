@@ -520,37 +520,7 @@ export class GlobeWalletContract {
   }
 
   /**
-   * Records a spend against the caller's daily limit for `assetCode`,
-   * rejecting (via simulation, before any fee is paid) if it would exceed
-   * that limit. `userSecretKey` both signs and authorizes — `record_spend`
-   * calls `user.require_auth()` for this exact account.
-   */
-  async recordSpend(params: {
-    userSecretKey: string;
-    assetCode: string;
-    /** Amount in the asset's smallest unit (stroops), as a decimal string. */
-    amount: string;
-  }): Promise<ContractCallResult<null>> {
-    const contractId = this.contractId();
-    const { userSecretKey, assetCode, amount } = params;
-    const userPublicKey = StellarSdk.Keypair.fromSecret(userSecretKey).publicKey();
-    const tokenId = await this.resolveTokenId(userPublicKey, assetCode);
-    return withWalletErrorTranslation(
-      this.soroban.invoke<null>({
-        contractId,
-        method: "record_spend",
-        sourceSecretKey: userSecretKey,
-        args: [
-          StellarSdk.nativeToScVal(userPublicKey, { type: "address" }),
-          StellarSdk.nativeToScVal(tokenId, { type: "address" }),
-          StellarSdk.nativeToScVal(BigInt(amount), { type: "i128" }),
-        ],
-      })
-    );
-  }
-
-  /**
-   * Non-custodial {@link recordSpend}: simulates `record_spend` and returns
+   * Non-custodial `record_spend`: simulates the call and returns
    * the assembled transaction unsigned for `userPublicKey` to sign (the
    * contract calls `user.require_auth()` for this exact account). A spend that
    * would break the daily limit fails here, in simulation, with the mapped

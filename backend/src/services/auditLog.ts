@@ -241,21 +241,3 @@ export async function deleteAuditLogForActor(actor: string): Promise<number> {
   const { rowCount } = await pool.query(`DELETE FROM audit_log WHERE actor = $1`, [actor]);
   return rowCount ?? 0;
 }
-
-// ---------------------------------------------------------------------------
-// Legacy shim — keep existing callers working unchanged
-// ---------------------------------------------------------------------------
-
-export async function logKeypairIssuance(
-  apiKey: string,
-  publicKey: string
-): Promise<void> {
-  const hash = createHash("sha256").update(apiKey).digest("hex");
-  // Write to the legacy table for backward compat.
-  await pool.query(
-    `INSERT INTO keypair_audit_log (api_key_hash, public_key) VALUES ($1, $2)`,
-    [hash, publicKey]
-  );
-  // Also write a tamper-evident entry to the new chain.
-  await logAuditEvent("KEYPAIR_ISSUED", apiKey, publicKey, { apiKeyHash: hash });
-}

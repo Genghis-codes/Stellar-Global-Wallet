@@ -21,10 +21,6 @@ jest.mock("../../src/services/stellar", () => {
   };
 });
 
-jest.mock("../../src/services/auditLog", () => ({
-  logKeypairIssuance: jest.fn().mockResolvedValue(undefined),
-}));
-
 import request from "supertest";
 import { createApp } from "../../src/app";
 
@@ -80,34 +76,6 @@ describe("Account routes muxed-address rejection (issue #5)", () => {
       .expect(400);
     expect(res.body.error.code).toBe("VALIDATION_ERROR");
     expect(res.body.error.details[0].path).toBe("publicKey");
-    expect(res.body.error.details[0].message).toContain("Muxed");
-  });
-});
-
-describe("Wallet /send muxed-address rejection (issue #5)", () => {
-  const M_ADDRESS = "M" + "A".repeat(55);
-
-  it("rejects M... destination with 400", async () => {
-    const login = await request(app)
-      .post("/api/v1/auth/login")
-      .set("x-api-key", "test-api-key");
-    const { accessToken } = login.body;
-
-    const res = await request(app)
-      .post("/api/v1/wallet/send")
-      .set("Authorization", `Bearer ${accessToken}`)
-      .send({
-        sourceSecretKey: "S".repeat(56),
-        destinationPublicKey: M_ADDRESS,
-        amount: "10",
-      })
-      .expect(400);
-    expect(res.body.error.code).toBe("VALIDATION_ERROR");
-    expect(res.body.error.details).toEqual([
-      expect.objectContaining({
-        path: "destinationPublicKey",
-      }),
-    ]);
     expect(res.body.error.details[0].message).toContain("Muxed");
   });
 });

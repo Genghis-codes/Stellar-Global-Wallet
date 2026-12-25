@@ -37,6 +37,7 @@ import { PriceHistoryService, PriceService, createDefaultPriceServices } from ".
 import { loadOpenApiSpec } from "./openapi";
 import { PgTransactionStore, type TransactionStore } from "./services/transactionStatus";
 import { getPoolMetrics, rawPool } from "./db";
+import { rejectSecretKeys } from "./middleware/requestValidation";
 
 // #23 — inbound request IDs are only trusted if they match this format.
 // Anything else (newlines, control chars, oversized values) is discarded
@@ -319,6 +320,8 @@ export function createApp(
   // XDR envelope (plus a signature), so they need the larger limit too.
   app.use("/api/v1/pending-txs", express.json({ limit: "64kb" }));
   app.use(express.json({ limit: "10kb" }));
+  // Non-custodial: refuse any request body that carries a secret seed.
+  app.use(rejectSecretKeys);
 
   // #22 — every non-2xx response must use the shared error envelope
   // `{ error: { code, message, details?, retryable?, requestId } }`.

@@ -985,19 +985,6 @@ paths:
             application/json:
               schema:
                 $ref: '#/components/schemas/ErrorEnvelope'
-  /wallet/send:
-    post:
-      tags: [wallet]
-      summary: Legacy secret-key payment route
-      description: Deprecated. Stop sending secret keys to the API; use wallet-native signing.
-      deprecated: true
-      security:
-        - bearerAuth: []
-      responses:
-        '200':
-          $ref: '#/components/responses/DeprecatedLegacy'
-        '401':
-          $ref: '#/components/responses/DeprecatedUnauthorized'
   /wallet/fee-bump:
     post:
       tags: [wallet]
@@ -1036,6 +1023,60 @@ paths:
                   networkPassphrase: { type: string }
         '400': { description: Validation error (including any secret-key field) }
         '403': { description: feeSource is not the caller }
+  /wallet/preview:
+    post:
+      tags: [wallet]
+      summary: Decode a transaction envelope into intents and risk flags before signing
+      description: >-
+        Read-only. Decodes a base64 XDR envelope (signed or unsigned, plain or
+        fee-bump) into one human-readable intent per operation and flags risky
+        patterns (SIGNER_CHANGE, ALLOWANCE_APPROVAL, UNKNOWN_CONTRACT,
+        ACCOUNT_MERGE). Nothing is stored or submitted.
+      security:
+        - bearerAuth: []
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              additionalProperties: false
+              required: [xdr]
+              properties:
+                xdr: { type: string, maxLength: 60000 }
+      responses:
+        '200':
+          description: Decoded preview.
+          content:
+            application/json:
+              schema:
+                type: object
+                required: [hash, sourcePublicKey, fee, intents, risks]
+                properties:
+                  hash: { type: string }
+                  sourcePublicKey: { type: string }
+                  fee: { type: string }
+                  intents:
+                    type: array
+                    items:
+                      type: object
+                      required: [kind, summary, details, risks]
+                      properties:
+                        kind:
+                          type: string
+                          enum: [payment, createAccount, accountMerge, trustline, signerChange, allowanceApproval, contractCall, invokeHostFunction, other]
+                        summary: { type: string }
+                        details:
+                          type: object
+                          additionalProperties: { type: string }
+                        risks:
+                          type: array
+                          items: { $ref: '#/components/schemas/TransactionRisk' }
+                  risks:
+                    type: array
+                    items: { $ref: '#/components/schemas/TransactionRisk' }
+        '400': { description: 'MALFORMED_XDR or validation error' }
+        '401': { description: Missing or invalid bearer token }
   /wallet/submit-multisig:
     post:
       tags: [wallet]
@@ -1061,71 +1102,6 @@ paths:
         '202': { description: 'Horizon timed out: { hash, status: "pending" }; follow /transactions/status/{hash}' }
         '400': { description: 'INSUFFICIENT_SIGNATURES, INVALID_TRANSACTION or validation error' }
         '403': { description: Caller is not a signer of the source account }
-  /wallet/path-payment-strict-send:
-    post:
-      tags: [wallet]
-      summary: Legacy secret-key strict-send path payment
-      description: Deprecated. Stop sending source secret keys to the API; see the client-signing migration guide.
-      deprecated: true
-      security:
-        - bearerAuth: []
-      responses:
-        '200':
-          $ref: '#/components/responses/DeprecatedLegacy'
-        '401':
-          $ref: '#/components/responses/DeprecatedUnauthorized'
-  /wallet/path-payment-strict-receive:
-    post:
-      tags: [wallet]
-      summary: Legacy secret-key strict-receive path payment
-      description: Deprecated. Stop sending source secret keys to the API; see the client-signing migration guide.
-      deprecated: true
-      security:
-        - bearerAuth: []
-      responses:
-        '200':
-          $ref: '#/components/responses/DeprecatedLegacy'
-        '401':
-          $ref: '#/components/responses/DeprecatedUnauthorized'
-  /wallet/partial-transaction:
-    post:
-      tags: [wallet]
-      summary: Legacy secret-key partial-transaction builder
-      description: Deprecated. Stop sending source secret keys to the API; see the client-signing migration guide.
-      deprecated: true
-      security:
-        - bearerAuth: []
-      responses:
-        '200':
-          $ref: '#/components/responses/DeprecatedLegacy'
-        '401':
-          $ref: '#/components/responses/DeprecatedUnauthorized'
-  /wallet/keypair:
-    post:
-      tags: [wallet]
-      summary: Legacy server-generated keypair route
-      description: Deprecated. Generate and protect account keys in the user's wallet.
-      deprecated: true
-      security:
-        - bearerAuth: []
-      responses:
-        '200':
-          $ref: '#/components/responses/DeprecatedLegacy'
-        '401':
-          $ref: '#/components/responses/DeprecatedUnauthorized'
-  /contract/wallet/spend:
-    post:
-      tags: [contract]
-      summary: Legacy secret-key spend route
-      description: Deprecated. Stop sending user secret keys to the API; see the client-signing migration guide.
-      deprecated: true
-      security:
-        - bearerAuth: []
-      responses:
-        '200':
-          $ref: '#/components/responses/DeprecatedLegacy'
-        '401':
-          $ref: '#/components/responses/DeprecatedUnauthorized'
   /health:
     get:
       tags: [health]
@@ -1476,28 +1452,6 @@ components:
             $ref: '#/components/schemas/ErrorEnvelope'
     Conflict:
       description: Resource already exists
-      content:
-        application/json:
-          schema:
-            $ref: '#/components/schemas/ErrorEnvelope'
-    DeprecatedLegacy:
-      description: Legacy response. This operation is deprecated and will be sunset on January 1, 2027.
-      headers:
-        Deprecation:
-          schema: { type: string, example: '@1798761600' }
-        Sunset:
-          schema: { type: string, example: 'Fri, 01 Jan 2027 00:00:00 GMT' }
-        Link:
-          schema: { type: string, example: '</docs/client-signing>; rel="deprecation"' }
-    DeprecatedUnauthorized:
-      description: Missing or invalid credentials; deprecation headers are still present.
-      headers:
-        Deprecation:
-          schema: { type: string, example: '@1798761600' }
-        Sunset:
-          schema: { type: string, example: 'Fri, 01 Jan 2027 00:00:00 GMT' }
-        Link:
-          schema: { type: string, example: '</docs/client-signing>; rel="deprecation"' }
       content:
         application/json:
           schema:
@@ -1894,18 +1848,14 @@ components:
         latestLedger:
           type: integer
           description: Ledger sequence used for simulation.
-    DeprecationHeaders:
+    TransactionRisk:
       type: object
+      required: [code, message]
       properties:
-        Deprecation:
+        code:
           type: string
-          example: '@1798761600'
-        Sunset:
-          type: string
-          example: Fri, 01 Jan 2027 00:00:00 GMT
-        Link:
-          type: string
-          example: '</docs/client-signing>; rel="deprecation"'
+          enum: [SIGNER_CHANGE, ALLOWANCE_APPROVAL, UNKNOWN_CONTRACT, ACCOUNT_MERGE]
+        message: { type: string }
     ErrorEnvelope:
       type: object
       required: [error]

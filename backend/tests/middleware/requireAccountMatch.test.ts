@@ -90,17 +90,9 @@ describe("requireAccountMatch (#33)", () => {
     expect(proposeDenied.status).toBe(403);
   });
 
-  it("derives acting account from legacy secret-key fields and rejects cross-account seeds (#233)", async () => {
-    const ok = await request(appAs(ALICE)).post("/build").send({ sourceSecretKey: ALICE_KP.secret() });
-    expect(ok.status).toBe(200);
-
-    const denied = await request(appAs(BOB)).post("/build").send({ sourceSecretKey: ALICE_KP.secret() });
-    expect(denied.status).toBe(403);
-    expect(denied.body.error.code).toBe("ACCOUNT_MISMATCH");
-
-    // A malformed seed names no account: 400, never a crash.
-    const malformed = await request(appAs(BOB)).post("/build").send({ sourceSecretKey: "S".repeat(56) });
-    expect(malformed.status).toBe(400);
+  it("never derives an acting account from a secret seed", async () => {
+    const res = await request(appAs(ALICE)).post("/build").send({ sourceSecretKey: ALICE_KP.secret() });
+    expect(res.status).toBe(400);
   });
 
   it("checks assertSignedXdrAccountMatch for inner source and fee-bump feeSource (#233)", () => {
