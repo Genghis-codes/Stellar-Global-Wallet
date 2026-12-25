@@ -127,4 +127,5 @@ If any new variant is added to `pub enum WalletError` in Rust without a correspo
 | 1053 | `RoleGrantAlreadyPending` | `ROLE_GRANT_ALREADY_PENDING` |
 | 1054 | `BatchEmpty` | `BATCH_EMPTY` |
 | 1055 | `BatchTooLarge` | `BATCH_TOO_LARGE` |
+| 1056 | `InvalidBatchSize` | `INVALID_BATCH_SIZE` |
 <!-- END GENERATED ERROR CODES -->

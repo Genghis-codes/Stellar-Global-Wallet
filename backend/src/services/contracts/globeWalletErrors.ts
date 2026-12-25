@@ -63,6 +63,19 @@ export const GLOBE_WALLET_USER_MESSAGES: Readonly<Record<string, string>> = {
   AllowlistProposalNotFound: "There is no pending allowlist proposal for this token.",
   AllowlistNotReady: "The allowlist timelock for this token has not elapsed yet.",
   AllowlistAlreadyPending: "This token is already allowlisted or has a pending allowlist proposal.",
+  SendsPaused: "Sending from this wallet is temporarily paused.",
+  SpendLimitArchived: "The spend-limit record for this asset expired from ledger storage; set the limit again.",
+  NoPendingSpendLimit: "There is no queued spend-limit increase for this asset.",
+  GuardianChangePending: "A guardian change is already queued; wait for it or cancel it first.",
+  NoPendingGuardianChange: "There is no queued guardian change to act on.",
+  GuardianChangeNotReady: "The guardian-change timelock has not elapsed yet.",
+  RecoveryCancelNotAllowed: "This recovery can no longer be cancelled.",
+  NoPendingRoleGrant: "There is no queued role grant for this account.",
+  RoleGrantNotReady: "The role-grant timelock has not elapsed yet.",
+  RoleGrantAlreadyPending: "This account already holds the role or has a grant queued.",
+  BatchEmpty: "A batch send needs at least one transfer.",
+  BatchTooLarge: "This batch has more transfers than the wallet allows in one call.",
+  InvalidBatchSize: "The migration batch size must be at least 1.",
 };
 
 const FALLBACK_USER_MESSAGE = "The wallet contract rejected this request.";

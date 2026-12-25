@@ -49,6 +49,10 @@
   "NoPendingGuardianChange": 1048,
   "GuardianChangeNotReady": 1049,
   "RecoveryCancelNotAllowed": 1050,
+  "NoPendingRoleGrant": 1051,
+  "RoleGrantNotReady": 1052,
+  "RoleGrantAlreadyPending": 1053,
   "BatchEmpty": 1054,
-  "BatchTooLarge": 1055
+  "BatchTooLarge": 1055,
+  "InvalidBatchSize": 1056
 }

@@ -91,6 +91,9 @@ pub enum DataKey {
     GuardianFlag(Address),
     PendingRecovery,
     StorageLayout,
+    /// Batched v1 → v2 migration cursor: how many legacy guardians
+    /// `migrate_storage_layout_batch` has flagged so far (issue #378).
+    MigrationCursor,
     /// Timelocked role grant awaiting `execute_role_grant` (issue #377):
     /// (role, account) → ledger at which the grant becomes executable.
     PendingRoleGrant(Role, Address),
@@ -612,6 +615,26 @@ pub enum WalletError {
     BatchEmpty = 1054,
     /// `send_batch`'s `transfers` exceeds [`GlobeWallet::MAX_BATCH_SIZE`].
     BatchTooLarge = 1055,
+    /// `migrate_storage_layout_batch` was called with `max_items == 0`
+    /// (issue #378).
+    InvalidBatchSize = 1056,
+}
+
+/// Progress of the batched v1 → v2 storage migration (issue #378), returned
+/// by `migration_progress` and `migrate_storage_layout_batch`.
+#[contracttype]
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct MigrationProgress {
+    /// Storage layout version currently in effect.
+    pub layout: u32,
+    /// Legacy guardians already flagged under the v2 layout.
+    pub guardians_migrated: u32,
+    /// Legacy guardians in total (0 once migrated).
+    pub guardians_total: u32,
+    /// Whether a v1 recovery proposal still awaits migration.
+    pub proposal_pending: bool,
+    /// True once the layout marker is at the current version.
+    pub complete: bool,
 }
 
 // ── Contract ──────────────────────────────────────────────────────────────────
@@ -2139,20 +2162,6 @@ impl GlobeWallet {
         amount: i128,
     ) -> Result<(), WalletError> {
         user.require_auth();
-        Self::record_spend_unchecked(env, user, token_id, amount)
-    }
-
-    /// The accounting behind [`GlobeWallet::record_spend`], without the
-    /// `require_auth` on `user`. Only call it when the spend is already
-    /// authorized by something other than a live signature from `user`:
-    /// `execute_intent` (issue #482) is authorized by the owner's stored
-    /// intent, and the keeper that triggers it is not the owner.
-    fn record_spend_unchecked(
-        env: Env,
-        user: Address,
-        token_id: Address,
-        amount: i128,
-    ) -> Result<(), WalletError> {
         if amount <= 0 {
             return Err(WalletError::InvalidSpendLimit);
         }
@@ -6354,9 +6363,10 @@ mod tests {
         let legacy = seed_legacy_guardians(&env, &cid, 5);
 
         let p = client.migrate_storage_layout_batch(&admin, &2);
+        // `all_events` only sees the latest invocation: check before the next call.
+        assert_versioned_events(&env, "storage_migration_progress");
         assert_eq!((p.guardians_migrated, p.guardians_total, p.complete), (2, 5, false));
         assert_eq!(client.storage_layout(), 1);
-        assert_versioned_events(&env, "storage_migration_progress");
         // Already-migrated guardians stay recognised mid-migration.
         assert_eq!(client.guardians(), legacy);
 
