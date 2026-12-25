@@ -1,91 +1,54 @@
-import { mapStellarError } from '../stellarErrors';
-import { mapSorobanError } from '../sorobanErrors';
+import { xdr } from '@stellar/stellar-sdk';
+import { HORIZON_RESULT_CODE_MESSAGES } from '../stellarErrors';
+import { mapSorobanResultCode } from '../sorobanErrors';
 
 /**
- * Enumerates every transaction result code exposed by stellar-base and asserts
- * that each one maps to a specific, non-generic error. This guards against
- * unmapped codes leaking to users as generic errors (issue #416).
+ * Every transaction result code the SDK knows must map to a specific,
+ * user-facing message, so no code leaks to users as a generic error (#416).
+ * Codes are read from the SDK's own enum, so a new protocol code fails this
+ * test until it is mapped.
  */
+const TX_RESULT_CODES = Object.getOwnPropertyNames(xdr.TransactionResultCode).filter((n) => /^tx[A-Z]/.test(n));
 
-// TransactionResultCode values from stellar-base (TransactionResultCode enum).
-const TRANSACTION_RESULT_CODES = [
-  'txFEE_BUMP_INNER_SUCCESS',
-  'txSUCCESS',
-  'txFAILED',
-  'txTOO_EARLY',
-  'txTOO_LATE',
-  'txMISSING_OPERATION',
-  'txBAD_SEQ',
-  'txBAD_AUTH',
-  'txINSUFFICIENT_BALANCE',
-  'txNO_ACCOUNT',
-  'txINSUFFICIENT_FEE',
-  'txBAD_AUTH_EXTRA',
-  'txINTERNAL_ERROR',
-  'txNOT_SUPPORTED',
-  'txFEE_BUMP_INNER_FAILED',
-  'txBAD_SPONSORSHIP',
-  'txBAD_MIN_SEQ_AGE_OR_GAP',
-  'txMALFORMED',
-  'txSOROBAN_INVALID',
-];
+/** Horizon spells result codes in snake_case, with two historical aliases. */
+const HORIZON_ALIASES: Record<string, string> = {
+  txNoAccount: 'tx_no_source_account',
+  txBadMinSeqAgeOrGap: 'tx_bad_minseq_age_or_gap',
+};
+const toHorizon = (code: string) => HORIZON_ALIASES[code] ?? code.replace(/[A-Z]/g, (c) => `_${c.toLowerCase()}`);
 
-// OperationResultCode values from stellar-base (OperationResultCode enum).
+/** Successful outcomes are not errors and carry no failure copy. */
+const SUCCESS_CODES = new Set(['txSuccess']);
+
 const OPERATION_RESULT_CODES = [
-  'opINNER',
-  'opBAD_AUTH',
-  'opNO_ACCOUNT',
-  'opNOT_SUPPORTED',
-  'opTOO_MANY_SUBENTRIES',
-  'opEXCEEDED_WORK_LIMIT',
-  'opTOO_MANY_TRUSTLINES',
+  'op_inner',
+  'op_bad_auth',
+  'op_no_source_account',
+  'op_not_supported',
+  'op_too_many_subentries',
+  'op_exceeded_work_limit',
+  'op_too_many_sponsoring',
 ];
 
-// Soroban transaction result codes from stellar-base (TransactionResultCode).
-const SOROBAN_RESULT_CODES = [
-  'txSUCCESS',
-  'txFAILED',
-  'txSOROBAN_INVALID',
-  'txBAD_SEQ',
-  'txBAD_AUTH',
-  'txINSUFFICIENT_BALANCE',
-  'txNO_ACCOUNT',
-  'txINSUFFICIENT_FEE',
-  'txINTERNAL_ERROR',
-  'txNOT_SUPPORTED',
-  'txMALFORMED',
-];
+describe('stellarErrors mapping coverage (#416)', () => {
+  it('reads a non-trivial list of codes from the SDK', () => {
+    expect(TX_RESULT_CODES.length).toBeGreaterThanOrEqual(19);
+  });
 
-describe('stellarErrors mapping coverage', () => {
-  it.each(TRANSACTION_RESULT_CODES)(
-    'maps transaction result code %s to a specific error',
-    (code) => {
-      const mapped = mapStellarError(code);
-      expect(mapped).toBeDefined();
-      expect(mapped.code).not.toBe('UNKNOWN_ERROR');
-      expect(mapped.message).toBeTruthy();
-    },
-  );
+  it.each(TX_RESULT_CODES.filter((c) => !SUCCESS_CODES.has(c)))('Horizon result code for %s has a message', (code) => {
+    expect(HORIZON_RESULT_CODE_MESSAGES[toHorizon(code)]).toBeTruthy();
+  });
 
-  it.each(OPERATION_RESULT_CODES)(
-    'maps operation result code %s to a specific error',
-    (code) => {
-      const mapped = mapStellarError(code);
-      expect(mapped).toBeDefined();
-      expect(mapped.code).not.toBe('UNKNOWN_ERROR');
-      expect(mapped.message).toBeTruthy();
-    },
-  );
+  it.each(OPERATION_RESULT_CODES)('operation result code %s has a message', (code) => {
+    expect(HORIZON_RESULT_CODE_MESSAGES[code]).toBeTruthy();
+  });
 });
 
-describe('sorobanErrors mapping coverage', () => {
-  it.each(SOROBAN_RESULT_CODES)(
-    'maps soroban result code %s to a specific error',
-    (code) => {
-      const mapped = mapSorobanError(code);
-      expect(mapped).toBeDefined();
-      expect(mapped.code).not.toBe('UNKNOWN_ERROR');
-      expect(mapped.message).toBeTruthy();
-    },
-  );
+describe('sorobanErrors mapping coverage (#416)', () => {
+  it.each(TX_RESULT_CODES)('Soroban result code %s maps to a stable code and message', (code) => {
+    const mapped = mapSorobanResultCode(code);
+    expect(mapped).toBeDefined();
+    expect(mapped!.code).not.toBe('UNKNOWN_ERROR');
+    expect(mapped!.message).toBeTruthy();
+  });
 });
