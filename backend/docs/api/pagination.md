@@ -46,7 +46,7 @@ version. Use `items` and `nextCursor` instead.
 
 ## Helper
 
-The shared implementation lives in `backend/src/pagination.ts`:
+The implementation lives in `backend/src/routes/account.ts`:
 
 - `PageQuery { cursor?: string; limit?: number }`
 - `Page<T> { items: T[]; nextCursor: string | null }`

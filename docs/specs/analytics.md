@@ -57,7 +57,7 @@ Names are `object_action`, snake case, past tense.
 | `send_succeeded` | Submission confirmed | `flow` |
 | `send_failed` | Submission rejected or timed out | `flow`; `error_code` |
 | `receive_opened` | Receive / QR screen shown | — |
-| `multisig_signature_requested` | Partial transaction created (`/wallet/partial-transaction`) | `signers_required`: 1–20 |
+| `multisig_signature_requested` | Multisig envelope stored for co-signers (`POST /pending-txs`) | `signers_required`: 1–20 |
 | `multisig_submitted` | `/wallet/submit-multisig` called | — |
 | `recovery_guardian_added` | `add_guardian` succeeds | `guardian_count`: 1–15 (`MAX_GUARDIANS`) |
 | `recovery_initiated` | Guardian calls `initiate_recovery` | `role`: `guardian` |

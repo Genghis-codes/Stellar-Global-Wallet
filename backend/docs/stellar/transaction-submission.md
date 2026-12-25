@@ -1,5 +1,10 @@
 # Transaction Submission Changes
 
+> **Note (December 2026):** `sendPayment` and the `TransactionSubmitter` class were
+> removed. Clients sign locally and submit with `POST /api/v1/wallet/submit`; the
+> status taxonomy and status endpoints below still apply. The code samples that use
+> `sendPayment`/`TransactionSubmitter` are historical.
+
 ## Overview
 
 Transaction submission has been refactored to eliminate ambiguous outcomes and provide clear status tracking. Previously, gateway timeouts (504) left clients uncertain about whether their transaction landed on the ledger.

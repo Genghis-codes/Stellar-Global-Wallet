@@ -5,7 +5,8 @@
 The SDK has a bundle size budget checked with [`size-limit`](https://github.com/ai/size-limit). The budget is the `size-limit` field of `packages/sdk/package.json`; run it with `npm run size`. The `packages` workflow (`.github/workflows/packages.yml`) builds, type-checks and tests the SDK but does not run the size check.
 
 ```bash
-npm install @globe-wallet/sdk
+# private workspace package (not on npm); from the repo root:
+npm ci && npm run build:packages
 ```
 
 ## Quick start

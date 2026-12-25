@@ -14,7 +14,7 @@ packages**.
 | `backend/` | `globe-wallet-backend` | Node.js 22 · Express 5 · TypeScript · PostgreSQL · Redis | Testnet |
 | `frontend/` | `@globe-wallet/frontend` | Next.js 16 (App Router) · React 19 · Tailwind CSS v4 · TanStack Query · Freighter SEP-10 | Testnet |
 | `contract/` | Soroban contracts | Rust · Soroban SDK 30 | Testnet |
-| `packages/sdk/` | `@globe-wallet/sdk` | Typed API and contract client (Node, browsers, React Native) | Published workspace package |
+| `packages/sdk/` | `@globe-wallet/sdk` | Typed API and contract client (Node, browsers, React Native) | Private workspace package |
 | `packages/types/` | `@stellar-global-wallet/types` | Shared domain types | Workspace package |
 | `packages/i18n/` | `@globe-wallet/i18n` | Typed error/notification message catalogues | Workspace package |
 | `packages/fixtures/` | `@globe-wallet/fixtures` | Shared test fixtures | Workspace package |

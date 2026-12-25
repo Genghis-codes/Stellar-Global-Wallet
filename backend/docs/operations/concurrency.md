@@ -1,5 +1,11 @@
 # Concurrency: submitting payments for the same source account
 
+> **Status (December 2026):** historical. `sendPayment` and `POST /api/v1/wallet/send`
+> were removed when the API became non-custodial. Clients now build with
+> `/wallet/send/build`, sign locally and submit with `/wallet/submit`, so sequence
+> numbers are managed by the signing client. `StellarService` still constructs an
+> `AccountLock`, but no code path takes it.
+
 ## The problem (issue #3)
 
 `StellarService.sendPayment` used to call `getAccount(sourcePublicKey)` fresh

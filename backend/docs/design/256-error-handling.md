@@ -125,7 +125,7 @@ against it.
 | Threat | Mitigation |
 |---|---|
 | Internal disclosure (SQL, hostnames, keys, stack) to an attacker probing with malformed input | `expose: false` for every non-allowlisted error, plus a test that injects errors carrying sentinel strings and asserts they never appear in the body. |
-| Secret keys in errors. Several routes take `sourceSecretKey` / `feeSecretKey` / `userSecretKey` in the body, and express-validator's `details[].value` echoes the input back. | `ValidationError` redacts `value` for any field matching `/secret/i`. The log redactor does the same for `req.body`. Test: an invalid `sourceSecretKey` never appears in the response or the logs. |
+| Secret keys in errors. No route takes a secret key any more (`rejectSecretKeys` returns 400 without echoing it), but express-validator's `details[].value` would echo input back. | `ValidationError` redacts `value` for any field matching `/secret/i`. The log redactor does the same for `req.body`. Test: an invalid `sourceSecretKey` never appears in the response or the logs. |
 | Log injection through a client-supplied `X-Request-Id` | Strict charset and length regex; anything else is replaced. |
 | Retry storms caused by wrong `retryable: true` | Only transient classes are retryable, and 503s carry `Retry-After`. |
 | Double spend caused by retrying an "unknown outcome" submit with a fresh transaction | A distinct code and message, and the idempotency key path (`handleIdempotentRequest`) documented as the safe retry route. |

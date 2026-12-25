@@ -12,7 +12,7 @@ Nightly testnet E2E, signed releases, the Render blueprint, the OpenTelemetry co
 
 ## Releases: signed artifacts and provenance
 
-`.github/workflows/release.yml` builds the SDK packages and container images and publishes them with supply-chain metadata. `.github/workflows/pr-package-signatures.yml` verifies signatures on pull requests that touch release artifacts.
+`.github/workflows/release.yml` builds the SDK packages and container images with supply-chain metadata. Every npm package is `private` (proprietary LICENSE), so changesets publishes nothing to npm. `.github/workflows/pr-package-signatures.yml` verifies signatures on pull requests that touch release artifacts.
 
 - **Sigstore signing.** Release artifacts are signed keylessly with Sigstore (Fulcio certificate + Rekor transparency log entry). No long-lived signing keys are stored in the repository.
 - **SLSA provenance.** Build provenance is generated in SLSA v1 format and attached to each release artifact, recording the source commit, workflow, and builder identity.

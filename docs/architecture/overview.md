@@ -50,8 +50,8 @@ the source of truth for every HTTP route. The typed client is
 | Health | `/health` | Dependency-aware health report |
 | Auth | `/api/v1/auth` | SEP-10 challenge/token and session refresh |
 | Account | `/api/v1/account` | Balances, transactions, contacts, exports |
-| Wallet | `/api/v1/wallet` | Payments, path payments, multisig, fee-bump |
-| Contract | `/api/v1/contract` | Wallet asset reads and contract spend |
+| Wallet | `/api/v1/wallet` | Unsigned builds (payments, path payments, trustlines, set-options), `/preview`, signed `/submit`, multisig, fee-bump |
+| Contract | `/api/v1/contract` | Wallet reads, unsigned contract-call builds, signed `/wallet/submit` |
 | Transactions | `/api/v1/transactions` | Transaction detail and per-account status feed |
 | Resolve | `/api/v1/resolve` | `G...`, muxed `M...` and federation (`name*domain`) addresses |
 | Assets & prices | `/api/v1/assets`, `/api/v1/price` | Curated assets, prices and FX |
@@ -138,7 +138,7 @@ stateDiagram-v2
 
 ## Road to mainnet
 
-1. Client-side signing end to end (no secret keys in API request bodies).
+1. ~~Client-side signing end to end~~ — done: the API never receives secret keys.
 2. Deploy `token-wrapper` and complete backend contract coverage.
 3. Build the mobile app.
 4. Third-party security audit of contracts and backend.

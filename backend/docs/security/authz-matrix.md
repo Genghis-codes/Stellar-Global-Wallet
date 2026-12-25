@@ -71,15 +71,12 @@ This suite provides two CI-enforced guarantees:
 - `POST /api/v1/wallet/path-payment-strict-receive/build` (`body.sourcePublicKey`)
 - `POST /api/v1/wallet/submit` (inner envelope `source` or fee-bump `feeSource`)
 - `POST /api/v1/wallet/trustline/build` (`body.account`)
-- `POST /api/v1/wallet/send` (derived from `body.sourceSecretKey`)
 - `POST /api/v1/wallet/send/precheck` (`body.sourcePublicKey`)
 - `POST /api/v1/wallet/fee-bump` (`body.feeSource`; builds an unsigned envelope, no secret key)
 - `POST /api/v1/wallet/sponsor-fee` (`body.innerAccount` AND `innerTx.source`)
-- `POST /api/v1/wallet/path-payment-strict-send` (derived from `body.sourceSecretKey`)
-- `POST /api/v1/wallet/path-payment-strict-receive` (derived from `body.sourceSecretKey`)
 - `POST /api/v1/wallet/:publicKey/muxed` (`req.params.publicKey`)
 - `POST /api/v1/wallet/set-options/build` (`body.sourcePublicKey`)
-- `POST /api/v1/wallet/partial-transaction` (derived from `body.sourceSecretKey`)
+- `POST /api/v1/wallet/preview` (decodes an unsigned envelope; no secret key)
 - `POST /api/v1/wallet/submit-multisig` (caller must be an on-chain signer of the envelope's source; signed XDR only)
 - `GET /api/v1/wallet/:publicKey/thresholds` (`req.params.publicKey`)
 - `POST /api/v1/contract/wallet/assets/build` (`body.user`)
@@ -95,7 +92,6 @@ This suite provides two CI-enforced guarantees:
 - `POST /api/v1/contract/admin/propose` (`body.currentAdmin`)
 - `POST /api/v1/contract/admin/accept` (`body.candidate`)
 - `POST /api/v1/contract/admin/cancel` (`body.currentAdmin`)
-- `POST /api/v1/contract/wallet/spend` (derived from `body.userSecretKey`)
 - `POST /api/v1/contract/wallet/spend/build` (`body.userPublicKey`)
 - `POST /api/v1/contract/wallet/submit` (envelope inner `source` or fee-bump `feeSource`)
 
@@ -115,7 +111,6 @@ This suite provides two CI-enforced guarantees:
 - `GET /api/v1/resolve`
 - `POST /api/v1/wallet/payment-requests`, `POST /api/v1/wallet/payment-requests/parse`
 - `POST /api/v1/wallet/paths/strict-send`, `POST /api/v1/wallet/paths/strict-receive`
-- `POST /api/v1/wallet/keypair`
 
 ### `login-api-key` & `admin-api-key`
 - `POST /api/v1/auth/login` (`requireLoginApiKey`)
