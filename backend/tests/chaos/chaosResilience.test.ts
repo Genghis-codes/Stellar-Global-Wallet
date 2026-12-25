@@ -102,10 +102,6 @@ jest.mock("../../src/services/sorobanCache", () => ({
   clearPendingTransaction: jest.fn(async () => undefined),
 }));
 
-jest.mock("../../src/services/sessionStore", () => ({
-  sessionStore: { isSessionRevoked: jest.fn(async () => false) },
-}));
-
 import { createApp } from "../../src/app";
 import { StellarService } from "../../src/services/stellar";
 import { SorobanService } from "../../src/services/soroban";

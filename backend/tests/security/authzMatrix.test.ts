@@ -191,12 +191,6 @@ jest.mock("../../src/db", () => {
   };
 });
 
-jest.mock("../../src/services/sessionStore", () => ({
-  sessionStore: {
-    isSessionRevoked: jest.fn().mockResolvedValue(false),
-  },
-}));
-
 jest.mock("../../src/services/idempotency", () => ({
   requestFingerprint: jest.fn(() => "fp-test"),
   claimIdempotencyKey: jest.fn(async () => ({ status: "claimed" })),
@@ -274,7 +268,7 @@ import { GlobeWalletContract } from "../../src/services/contracts/globeWallet";
 import { generateAccessToken } from "../../src/utils/jwt";
 import { parseSignedTransaction } from "../../src/services/transactionEnvelope";
 import { isErrorCode } from "../../src/errors/codes";
-import { enumerateAppRoutes } from "./routeEnumerator";
+import { enumerateAppRoutes, installMountPathRecorder } from "./routeEnumerator";
 import { AuthzTestContext, ROUTE_AUTHZ_MAP, ROUTE_AUTHZ_POLICY, RouteAuthzEntry } from "./authzPolicy";
 
 function createMockStellar(): StellarService {
@@ -444,6 +438,7 @@ function createMockPrices() {
 }
 
 function buildTestApp() {
+  installMountPathRecorder();
   return createApp(createMockStellar(), createMockGlobeWallet(), createMockPrices(), {
     disableHealthCache: true,
     healthCheckDeps: {
