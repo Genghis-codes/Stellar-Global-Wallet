@@ -21,6 +21,8 @@ import { createPendingTxRouter } from "./routes/pendingTx";
 import { createResolveRouter } from "./routes/resolve";
 import { createNetworkRouter } from "./routes/network";
 import { createDevRouter } from "./routes/dev";
+import { createContactsRouter } from "./routes/contacts";
+import { createPrivacyRouter } from "./routes/privacy";
 import { createPreferencesRouter } from "./routes/preferences";
 import { localeMiddleware } from "./middleware/locale";
 import { errorHandler } from "./middleware/errorHandler";
@@ -581,8 +583,12 @@ export function createApp(
   app.use("/api/v1/me/devices", devicesRouter);
   // #90 — email notification fallback (verified email management)
   app.use("/api/v1/me/email", emailRouter);
+  // GDPR/CCPA — export and erase the caller's stored personal data
+  app.use("/api/v1/me/data", createPrivacyRouter());
   // #68 — per-account preferences (currency, language, hidden assets, notifications)
   app.use("/api/v1/me/preferences", createPreferencesRouter());
+  // #468 — address book sync, at the path the web app calls
+  app.use("/api/accounts", createContactsRouter());
   // #74 — pending multisig transaction store for co-signers
   app.use("/api/v1/pending-txs", createPendingTxRouter(stellar));
   // #81 — Expose network, Horizon/RPC URLs, and pending upgrade timelock state

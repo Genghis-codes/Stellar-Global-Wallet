@@ -111,7 +111,9 @@ export type AuditEventType =
   | "SEP12_CUSTOMER_REJECTED"
   | "SEP12_CUSTOMER_SUBMISSION_FAILED"
   | "SEP12_CUSTOMER_DELETED"
-  | "SEP12_CUSTOMER_DELETE_FAILED";
+  | "SEP12_CUSTOMER_DELETE_FAILED"
+  | "GDPR_EXPORT"
+  | "GDPR_ERASE";
 
 export async function logAuditEvent(
   eventType: AuditEventType,
@@ -231,13 +233,4 @@ export async function purgeExpiredAuditLog(retentionDays: number): Promise<numbe
   }
 
   return anonymised;
-}
-
-/**
- * Remove every audit row belonging to a single actor. Used by the user
- * data-deletion endpoint. Returns the number of rows removed.
- */
-export async function deleteAuditLogForActor(actor: string): Promise<number> {
-  const { rowCount } = await pool.query(`DELETE FROM audit_log WHERE actor = $1`, [actor]);
-  return rowCount ?? 0;
 }

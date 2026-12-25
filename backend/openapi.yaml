@@ -1364,6 +1364,142 @@ paths:
                   preferences: { $ref: '#/components/schemas/Preferences' }
         '400':
           $ref: '#/components/responses/BadRequest'
+  /me/data:
+    get:
+      tags: [account]
+      summary: Export every personal-data row stored for the caller (GDPR art. 15/20)
+      operationId: exportMyData
+      security:
+        - bearerAuth: []
+      responses:
+        '200':
+          description: JSON download of the caller's stored data, by table (credentials and hashes omitted)
+          content:
+            application/json:
+              schema:
+                type: object
+                required: [account, exportedAt, data]
+                properties:
+                  account: { type: string }
+                  exportedAt: { type: string, format: date-time }
+                  data:
+                    type: object
+                    additionalProperties:
+                      type: array
+                      items: { type: object }
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+    delete:
+      tags: [account]
+      summary: Erase every personal-data row stored for the caller (GDPR art. 17)
+      description: >-
+        Deletes the caller's emails, devices, preferences, sessions, pending
+        transactions, idempotency keys and contacts, then revokes all sessions.
+        On-chain state cannot be erased. The hash-chained audit log is kept and
+        anonymised by the retention worker.
+      operationId: eraseMyData
+      security:
+        - bearerAuth: []
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [confirm]
+              properties:
+                confirm: { type: string, description: The caller's own G-address }
+      responses:
+        '200':
+          description: Erased; rows removed per table
+          content:
+            application/json:
+              schema:
+                type: object
+                required: [erased, removed]
+                properties:
+                  erased: { type: boolean }
+                  removed:
+                    type: object
+                    additionalProperties: { type: integer }
+        '400':
+          $ref: '#/components/responses/BadRequest'
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+  /accounts/{account}/contacts:
+    servers:
+      - url: http://localhost:3000/api
+      - url: https://api.stellar-wallet.example/api
+    get:
+      tags: [account]
+      summary: The caller's address book (#468)
+      operationId: listContacts
+      security:
+        - bearerAuth: []
+      parameters:
+        - $ref: '#/components/parameters/ContactAccount'
+      responses:
+        '200':
+          description: Contacts, sorted by name
+          content:
+            application/json:
+              schema:
+                type: object
+                required: [contacts]
+                properties:
+                  contacts:
+                    type: array
+                    items: { $ref: '#/components/schemas/Contact' }
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '403':
+          description: The path account is not the caller
+  /accounts/{account}/contacts/{id}:
+    servers:
+      - url: http://localhost:3000/api
+      - url: https://api.stellar-wallet.example/api
+    put:
+      tags: [account]
+      summary: Create or replace a contact; an older updatedAt never overwrites a newer one (#468)
+      operationId: upsertContact
+      security:
+        - bearerAuth: []
+      parameters:
+        - $ref: '#/components/parameters/ContactAccount'
+        - $ref: '#/components/parameters/ContactId'
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { $ref: '#/components/schemas/Contact' }
+      responses:
+        '200':
+          description: The stored contact (the newer of the two on conflict)
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/Contact' }
+        '400':
+          $ref: '#/components/responses/BadRequest'
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '403':
+          description: The path account is not the caller
+    delete:
+      tags: [account]
+      summary: Delete a contact (idempotent) (#468)
+      operationId: deleteContact
+      security:
+        - bearerAuth: []
+      parameters:
+        - $ref: '#/components/parameters/ContactAccount'
+        - $ref: '#/components/parameters/ContactId'
+      responses:
+        '204':
+          description: Deleted (or already absent)
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '403':
+          description: The path account is not the caller
 components:
   securitySchemes:
     bearerAuth:
@@ -1377,6 +1513,17 @@ components:
       deprecated: true
       description: Deprecated. Use bearerAuth instead.
   parameters:
+    ContactAccount:
+      name: account
+      in: path
+      required: true
+      description: The caller's own G-address
+      schema: { type: string }
+    ContactId:
+      name: id
+      in: path
+      required: true
+      schema: { type: string, pattern: '^[A-Za-z0-9_-]{1,64}$' }
     Page:
       name: page
       in: query
@@ -1856,6 +2003,19 @@ components:
           type: string
           enum: [SIGNER_CHANGE, ALLOWANCE_APPROVAL, UNKNOWN_CONTRACT, ACCOUNT_MERGE]
         message: { type: string }
+    Contact:
+      type: object
+      additionalProperties: false
+      required: [id, name, address, memoType, memo, note, createdAt, updatedAt]
+      properties:
+        id: { type: string, pattern: '^[A-Za-z0-9_-]{1,64}$' }
+        name: { type: string, minLength: 1, maxLength: 64 }
+        address: { type: string, maxLength: 256, description: 'G..., M... or federation (name*domain) address' }
+        memoType: { type: string, enum: [none, text, id, hash] }
+        memo: { type: string, maxLength: 64 }
+        note: { type: string, maxLength: 280 }
+        createdAt: { type: string, format: date-time }
+        updatedAt: { type: string, format: date-time }
     ErrorEnvelope:
       type: object
       required: [error]

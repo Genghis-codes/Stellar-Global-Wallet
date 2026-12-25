@@ -1,7 +1,7 @@
 // Loaded by index.ts once secrets are in process.env.
 import { config, formatConfigSummary, validateConfig } from "./config";
 import { createApp } from "./app";
-import { ensureAuditTable, pool, rawPool } from "./db";
+import { ensureAuditTable, pool, rawPool, startRetentionWorker } from "./db";
 import { PgTransactionStore } from "./services/transactionStatus";
 import { SubmissionTracker } from "./services/submissionTracker";
 import { initKeys } from "./utils/jwtKeys";
@@ -107,6 +107,8 @@ async function main() {
 
   // #124 — prune expired push tokens and DeviceNotRegistered receipts.
   const stopPushCleanup = startPushCleanupWorker();
+  // GDPR storage limitation: purge expired sessions, devices and audit rows daily.
+  const stopRetention = startRetentionWorker();
 
   // #185 — keep active wallets' persistent entries from archiving.
   const stopTtlKeeper = startTtlKeeper();
@@ -122,6 +124,7 @@ async function main() {
         stopTtlKeeper();
         stopUpgradeWatcher();
         stopPushCleanup();
+        stopRetention();
         submissionTracker.stop();
       },
       onDrainComplete: async () => {

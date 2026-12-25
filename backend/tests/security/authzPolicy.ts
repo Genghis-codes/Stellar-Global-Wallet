@@ -484,6 +484,56 @@ export const ROUTE_AUTHZ_POLICY: readonly RouteAuthzEntry[] = [
     }),
   },
 
+  {
+    method: "GET",
+    path: "/api/v1/me/data",
+    authzClass: "authenticated-self",
+    rationale: "GDPR export of req.user.sub's stored data only (RLS-scoped to that account).",
+    buildRequest: () => ({ path: "/api/v1/me/data" }),
+  },
+  {
+    method: "DELETE",
+    path: "/api/v1/me/data",
+    authzClass: "authenticated-self",
+    rationale: "GDPR erasure of req.user.sub's data; body.confirm must equal req.user.sub.",
+    buildRequest: (ctx) => ({ path: "/api/v1/me/data", body: { confirm: ctx.alice.publicKey() } }),
+  },
+
+  // ── Address book (account-scoped, outside /api/v1 to match the web app) ──
+  {
+    method: "GET",
+    path: "/api/accounts/:account/contacts",
+    authzClass: "authenticated-account-scoped",
+    rationale: "Lists contacts; :account must equal req.user.sub (requireAccountMatch) and RLS scopes rows.",
+    buildRequest: (ctx) => ({ path: `/api/accounts/${ctx.alice.publicKey()}/contacts` }),
+  },
+  {
+    method: "PUT",
+    path: "/api/accounts/:account/contacts/:id",
+    authzClass: "authenticated-account-scoped",
+    rationale: "Upserts a contact; :account must equal req.user.sub.",
+    buildRequest: (ctx) => ({
+      path: `/api/accounts/${ctx.alice.publicKey()}/contacts/c-1`,
+      body: {
+        id: "c-1",
+        name: "Bob",
+        address: ctx.bob.publicKey(),
+        memoType: "none",
+        memo: "",
+        note: "",
+        createdAt: "2026-01-01T00:00:00.000Z",
+        updatedAt: "2026-01-01T00:00:00.000Z",
+      },
+    }),
+  },
+  {
+    method: "DELETE",
+    path: "/api/accounts/:account/contacts/:id",
+    authzClass: "authenticated-account-scoped",
+    rationale: "Deletes a contact; :account must equal req.user.sub.",
+    buildRequest: (ctx) => ({ path: `/api/accounts/${ctx.alice.publicKey()}/contacts/c-1` }),
+  },
+
   // ── Pending Multisig Transactions (Signer-scoped) ────────────────────────
   {
     method: "POST",
