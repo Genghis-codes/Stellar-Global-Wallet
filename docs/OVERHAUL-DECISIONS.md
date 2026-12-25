@@ -5,3 +5,19 @@
 - Platform/CI: least-privilege `permissions:` (write scopes moved to the jobs that use them) and `${{ github.workflow }}-PR` concurrency (cancel-in-progress only for pull_request). Kept. Job names unchanged.
 - Platform/CI: Dependabot kept as the only update tool, now also covering the composite action. backend/Dockerfile moved from node:26-slim back to node:22-slim so the image matches the Node CI tests on; Node majors on the image are held.
 - Platform/CI: shared .github/actions/setup-stellar-cli (same file as SCP) replaces 4 inline stellar-cli installs. pr-security.yml keeps a literal node-version 22 (pull_request_target must not read the PR checkout).
+- Core/contracts: smart-account + account-factory: kept and wired into the Cargo workspace (CI now builds and tests them: 38 + 13 tests). globe-wallet compile break from #482/#483 fixed (missing MigrationProgress / MigrationCursor / InvalidBatchSize 1056); error codes 1051-1053 and 1056 frozen in the snapshot.
+- Core/licence: kept the proprietary LICENSE; every crate inherits license-file = /LICENSE + publish = false, every npm package is private + UNLICENSED (sdk/bindings dropped MIT + publishConfig: never published). cargo-deny ignores our own unpublished crates.
+- Core/security: legacy secret-key endpoints (/wallet/send, /wallet/path-payment-strict-*, /wallet/partial-transaction, /wallet/keypair, /contract/wallet/spend) deleted with their services, tests and OpenAPI entries; an app-wide middleware refuses any secret seed in a request body.
+- Core/security: one signature-based network check (assertEnvelopeNetworkMatches) on every submit path, including submit-multisig, pending-txs and sponsor-fee; idempotency keys never replay across networks. The old passphrase-parse check (always passed) deleted.
+- Core/security: services/sessionStore.ts deleted (duplicate store whose revoke never reached the real sessions); recovery_completed now revokes the old admin's sessions in the real store (#38).
+- Core/security: #233 route-exhaustiveness gate fixed for Express 5 (it was enumerating zero routes).
+- Core/GDPR: kept and made to work (user decision). Export/erasure use the real tables (user_preferences, pending_txs, idempotency_keys, contacts, ...) under the account's RLS context and are exposed as GET / DELETE /api/v1/me/data (erasure needs body.confirm = own address, then revokes all sessions; both audited). Retention runs daily from the server as the service role; the hash-chained audit_log is anonymised, not deleted (deleteAuditLogForActor removed: it broke the chain).
+- Core/contacts: in-memory address-book router replaced (user decision) by a Postgres one at /api/accounts/:account/contacts (GET list, PUT upsert last-write-wins, DELETE idempotent) matching frontend/src/lib/contacts exactly; migration 001_contacts up/down, RLS like the other user tables, JWT subject must equal :account.
+- Core: recovery-initiated alert email wired; large-send alert email deleted (never triggered).
+- Core: push-receipt cleanup worker wired at boot; its "Ping" probe push deleted.
+- Core: Redis SSE activity fan-out deleted (no subscriber, no route).
+- Core: testnet-reset detection + manifest writer deleted (never called).
+- Core: previewTransaction wired as POST /api/v1/wallet/preview.
+- Core: isKnownDevice deleted (the risk engine tracks devices itself).
+- Core: SECRET_PROVIDER honoured: secrets load from the configured provider before config is parsed (src/index.ts -> src/server.ts).
+- Core: backend/src/pagination.ts, TransactionSubmitter, idempotentSubmission and the deprecation middleware deleted (dead copies); orphan test suites for never-written modules deleted.
