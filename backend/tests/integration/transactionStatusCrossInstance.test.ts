@@ -142,7 +142,7 @@ describe("TransactionStatus cross-instance delivery", () => {
       const subscriber1 = createClient({ url: TEST_REDIS_URL });
       await subscriber1.connect();
       const messages1: string[] = [];
-      subscriber1.subscribe(TEST_CHANNEL, (message) => {
+      await subscriber1.subscribe(TEST_CHANNEL, (message) => {
         messages1.push(message);
       });
 
@@ -150,7 +150,7 @@ describe("TransactionStatus cross-instance delivery", () => {
       const subscriber2 = createClient({ url: TEST_REDIS_URL });
       await subscriber2.connect();
       const messages2: string[] = [];
-      subscriber2.subscribe(TEST_CHANNEL, (message) => {
+      await subscriber2.subscribe(TEST_CHANNEL, (message) => {
         messages2.push(message);
       });
 
@@ -238,22 +238,23 @@ describe("TransactionStatus cross-instance delivery", () => {
 
       // We can't receive past messages with simple SUBSCRIBE, but we can verify
       // the subscriber is connected and ready for future messages
-      const messageReceived = new Promise<void>((resolve, reject) => {
-        subscriber.subscribe(TEST_CHANNEL, (message) => {
-          const data = JSON.parse(message);
-          expect(data.status).toBe("pending");
+      let status: string | undefined;
+      const messageReceived = new Promise<void>((resolve) => {
+        void subscriber.subscribe(TEST_CHANNEL, (message) => {
+          status = JSON.parse(message).status;
           resolve();
         });
-
-        setTimeout(() => {
-          reject(new Error("No message received"));
-        }, 2000);
       });
+      await new Promise((resolve) => setTimeout(resolve, 100)); // let SUBSCRIBE land
 
       // Publish another status while subscriber is connected
       await publisher.publish("late-subscriber-test", "pending");
 
-      await messageReceived;
+      await Promise.race([
+        messageReceived,
+        new Promise((_, reject) => setTimeout(() => reject(new Error("No message received")), 3000)),
+      ]);
+      expect(status).toBe("pending");
       await subscriber.quit();
     });
   });
