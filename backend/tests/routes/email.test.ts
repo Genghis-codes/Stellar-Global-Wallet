@@ -8,6 +8,7 @@
 import express from "express";
 import request from "supertest";
 import { errorHandler } from "../../src/middleware/errorHandler";
+import { AppError } from "../../src/errors/appError";
 
 jest.mock("../../src/middleware/jwtAuth", () => ({
   jwtAuth: (req: any, _res: any, next: any) => {
@@ -84,6 +85,8 @@ describe("POST /api/v1/me/email", () => {
 
   it("returns 401 without authentication", async () => {
     jest.resetModules();
+    jest.dontMock("../../src/middleware/jwtAuth");
+    const { errorHandler } = require("../../src/middleware/errorHandler");
     const { emailRouter: realRouter } = require("../../src/routes/email");
     const app2 = express();
     app2.use(express.json());
@@ -117,7 +120,6 @@ describe("POST /api/v1/me/email/verify", () => {
   });
 
   it("propagates service errors through the error handler", async () => {
-    const { AppError } = require("../../src/errors/appError");
     mockVerifyToken.mockRejectedValue(
       new AppError("Token expired", { code: "EMAIL_TOKEN_EXPIRED", status: 410 })
     );

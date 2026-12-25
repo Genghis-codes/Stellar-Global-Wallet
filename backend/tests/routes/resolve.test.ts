@@ -6,10 +6,12 @@
  */
 
 import express from "express";
+import * as StellarSdk from "@stellar/stellar-sdk";
 import request from "supertest";
 import { createResolveRouter } from "../../src/routes/resolve";
 import { FederationService, ResolvedAddress } from "../../src/services/federation";
 import { errorHandler } from "../../src/middleware/errorHandler";
+import { AppError } from "../../src/errors/appError";
 
 jest.mock("../../src/middleware/jwtAuth", () => ({
   jwtAuth: (req: any, _res: any, next: any) => {
@@ -18,10 +20,9 @@ jest.mock("../../src/middleware/jwtAuth", () => ({
   },
 }));
 
-const G_ADDRESS = "GBZH7QMRVYFLVYQRY6O5SOM3G7MSQF7MMUEM3WUOGRV26W3R3K5M7G8A";
-// Valid muxed (M...) address derived from a real G address
-const M_ADDRESS =
-  "MA7QYNF7SOWQ3GLR2BGMZEHXR776KJKSLWFTOYP5SHGTM76BSMFNBXOAAAAAAAAAPCIBVZA";
+const G_ADDRESS = StellarSdk.Keypair.random().publicKey();
+// Muxed (M...) address for G_ADDRESS with id 1, built by the SDK so the checksum is real.
+const M_ADDRESS = new StellarSdk.MuxedAccount(new StellarSdk.Account(G_ADDRESS, "0"), "1").accountId();
 
 function buildApp(federation: Partial<FederationService> = {}) {
   const mockFederation = {
@@ -114,6 +115,8 @@ describe("GET /api/v1/resolve", () => {
   it("returns 401 when no auth token is provided", async () => {
     // Use the real jwtAuth by not mocking it in this isolated sub-test app
     jest.resetModules();
+    jest.dontMock("../../src/middleware/jwtAuth");
+    const { errorHandler } = require("../../src/middleware/errorHandler");
     const { createResolveRouter: realCreate } = require("../../src/routes/resolve");
     const app2 = express();
     app2.use(express.json());
@@ -128,7 +131,6 @@ describe("GET /api/v1/resolve", () => {
 
   it("propagates service errors through the error handler", async () => {
     const { app, mockFederation } = buildApp();
-    const { AppError } = require("../../src/errors/appError");
     (mockFederation.resolveAddress as jest.Mock).mockRejectedValue(
       new AppError("Federation server down", { code: "FEDERATION_UNAVAILABLE", status: 502 })
     );
