@@ -13,7 +13,8 @@ const hash = "ab".repeat(32);
 const as = (pk: string) => ({ Authorization: `Bearer ${generateAccessToken(pk)}` });
 
 describe("guardian change / recovery config / upgrade build routes", () => {
-  const contract = new GlobeWalletContract(new SorobanService(), "C".padEnd(56, "A"));
+  // Every WASM hash counts as uploaded here; the #366 check has its own tests.
+  const contract = new GlobeWalletContract(new SorobanService(), "C".padEnd(56, "A"), async () => true);
   const app = appWithRouter("/api/v1/contract", createContractRouter(contract));
   let prepare: jest.SpyInstance;
   beforeEach(() => {

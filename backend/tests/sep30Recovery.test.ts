@@ -189,9 +189,10 @@ describe("SEP-30 recovery client (#385)", () => {
         AUTH,
       );
 
+      // The client returns what the server stored, not what it sent.
       expect(result.address).toBe(ADDRESS);
-      expect(result.identities).toHaveLength(2);
-      expect(result.signers).toHaveLength(2);
+      expect(result.identities).toEqual(accountRoute(ADDRESS).body.identities);
+      expect(result.signers).toEqual(accountRoute(ADDRESS).body.signers);
 
       expect(http.requests).toHaveLength(1);
       expect(http.requests[0].method).toBe("POST");

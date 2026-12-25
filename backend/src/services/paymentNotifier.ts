@@ -148,12 +148,14 @@ class BloomFilter {
     let h2 = 0x01000193;
     for (let i = 0; i < value.length; i++) {
       const c = value.charCodeAt(i);
-      h1 = (h1 ^ c) * 0x01000193;
-      h2 = (h2 + c) * 0x85ebca6b;
+      // 32-bit integer arithmetic: plain `*` overflowed to Infinity/NaN,
+      // every index collapsed to bit 0 and the filter matched everything.
+      h1 = Math.imul(h1 ^ c, 0x01000193) >>> 0;
+      h2 = Math.imul((h2 + c) >>> 0, 0x85ebca6b) >>> 0;
     }
     const out: number[] = [];
     for (let i = 0; i < this.hashCount; i++) {
-      out.push(Math.abs((h1 + i * h2) % this.bitCount));
+      out.push(((h1 + Math.imul(i, h2 | 1)) >>> 0) % this.bitCount);
     }
     return out;
   }
