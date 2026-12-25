@@ -49,7 +49,9 @@ the source of truth for every HTTP route. The typed client is
 |---|---|---|
 | Health | `/health` | Dependency-aware health report |
 | Auth | `/api/v1/auth` | SEP-10 challenge/token and session refresh |
-| Account | `/api/v1/account` | Balances, transactions, contacts, exports |
+| Account | `/api/v1/account` | Balances, transactions, activity, exports |
+| Contacts | `/api/accounts/:account/contacts` | Postgres address book (GET list, PUT upsert, DELETE); JWT subject must equal `:account` |
+| Privacy (GDPR) | `/api/v1/me/data` | `GET` export, `DELETE` erasure (body `confirm` = own address; revokes all sessions); both audited |
 | Wallet | `/api/v1/wallet` | Unsigned builds (payments, path payments, trustlines, set-options), `/preview`, signed `/submit`, multisig, fee-bump |
 | Contract | `/api/v1/contract` | Wallet reads, unsigned contract-call builds, signed `/wallet/submit` |
 | Transactions | `/api/v1/transactions` | Transaction detail and per-account status feed |

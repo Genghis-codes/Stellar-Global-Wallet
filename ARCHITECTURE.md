@@ -15,8 +15,10 @@ recovery lifecycle are in [docs/architecture/overview.md](docs/architecture/over
 | SDK | [`packages/sdk/`](packages/sdk/README.md) | TypeScript | Typed API and contract client used by the frontend |
 | Shared packages | `packages/types`, `i18n`, `fixtures`, `bindings` | TypeScript | Domain types, message catalogues, test fixtures, generated contract bindings |
 
-PostgreSQL holds sessions, preferences, devices, pending multisig transactions and
-the audit log; Redis holds locks, caches and rate limits. A mobile app is planned
+PostgreSQL holds preferences, devices, contacts, pending multisig transactions,
+idempotency keys and the hash-chained audit log, under row-level security; Redis
+holds sessions and refresh tokens, caches and rate limits. GDPR export/erasure is
+`/api/v1/me/data`; daily retention anonymises the audit log rather than deleting it. A mobile app is planned
 but not built.
 
 ## Data flow
@@ -45,7 +47,8 @@ flowchart LR
    the daily limit fails with `SpendLimitExceeded` before anything is signed.
 3. Results and status changes are stored in Postgres and pushed to the user via
    the transaction status feed, push or email. Background workers: payment
-   notifier (Horizon payments to push/email) and push-receipt cleanup.
+   notifier (Horizon payments to push/email), recovery alerts, push-receipt
+   cleanup and daily GDPR retention.
 
 ## Deploy topology
 

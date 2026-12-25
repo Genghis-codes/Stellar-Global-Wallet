@@ -1,19 +1,30 @@
-# Redis-Backed Session Store with Revocation and Device Binding
+# Session store
 
-## Summary
+Sessions live in Redis, in `RedisRefreshTokenStore` (`backend/src/utils/jwt.ts`).
+A separate `services/sessionStore.ts` used to exist; its revoke never reached these
+sessions and it was deleted in December 2026.
 
-`sessionStore` replaces in-process stubs with a shared, scalable Redis-backed session management architecture. Sessions support device tracking, instant revocation across all backend instances, and refresh token rotation with cryptographic reuse detection.
+## How it works
 
-## Threat Model & Guarantees
+- **Issue.** SEP-10 or API-key login creates a session record (device metadata,
+  `ipHash`, `userAgent`) and a refresh token linked to it. Access tokens carry the
+  `session_id`. Keys expire through Redis TTL.
+- **Rotate.** A refresh consumes the old token atomically (`GETDEL`), so two
+  concurrent refreshes with one token cannot both succeed. A revoked session can
+  never rotate.
+- **Check.** `jwtAuth` calls `isSessionActive(sub, session_id)` on every
+  authenticated request, with no local cache, so a revocation applies on all
+  instances immediately. If Redis is unreachable the request gets
+  `503 SERVICE_UNAVAILABLE` rather than a 401.
+- **Revoke.** `revokeSession(sub, id)` and `revokeAllSessions(sub, keep?)`.
+  Completing contract recovery (`recovery_completed`) revokes all of the old admin's
+  sessions; GDPR erasure (`DELETE /api/v1/me/data`) revokes all of the account's
+  sessions.
 
-### Token Thefts & Replays (Reuse Detection)
-- **Vulnerability**: If an attacker steals a client's refresh token and exchanges it for an access token, the legitimate user will eventually attempt to use their own copy of the same refresh token.
-- **Defense**: Every refresh token belongs to a cryptographic token family. When a refresh token is exchanged, it is flagged as `used = true` in Redis. If a token marked `used` is submitted again, the system detects a replay attack, immediately revokes the entire session and token family, and returns `TOKEN_REUSE_DETECTED`.
+## Not implemented
 
-### Instant Session Revocation
-- **Requirement**: "Revocation checked on every request; revoked session rejected on all instances within 1s."
-- **Implementation**: Access tokens embed the `session_id`. On every authenticated request, `jwtAuth` queries `sessionStore.isSessionRevoked(sub, sessionId)`. Results are cached in memory for at most 1 second, guaranteeing that a `revokeSession` or `revokeAllSessions` (e.g. after contract recovery or password reset) takes effect across all instances within 1000ms without overwhelming Redis.
-
-### Device Binding
-- Session records associate the user with optional `deviceId` and `deviceLabel`, alongside non-PII `ipHash` and `userAgent`.
-- Users can inspect and selectively revoke foreign sessions via `GET /auth/sessions` and `DELETE /auth/sessions/:id`.
+- Refresh-token reuse detection: the `TOKEN_REUSE_DETECTED` error code exists, but
+  a replayed (already consumed) token simply fails with a normal refresh error and
+  does not revoke the family.
+- There are no HTTP routes to list or revoke sessions (`listSessions` and
+  `revokeSession` exist in code only).
