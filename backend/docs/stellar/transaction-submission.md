@@ -150,15 +150,13 @@ Response:
 3. **Update service wiring**
 
    ```typescript
-   const txStore = new PgTransactionStore(dbPool);
-   const txSubmitter = new TransactionSubmitter({
-     horizonService,
-     accountLock,
-     statusStore: {
-       record: async (hash, accountId) => await txStore.create({...}),
-       update: async (hash, status, details) => await txStore.update(hash, status, details),
-     },
-   });
+   // src/server.ts
+   const txStore = new PgTransactionStore(rawPool);
+   const submissionTracker = new SubmissionTracker(txStore, (hash) =>
+     stellar.lookupTransactionOutcome(hash)
+   );
+   stellar.setSubmissionTracker(submissionTracker);
+   const app = createApp(stellar, undefined, undefined, { txStore });
    ```
 
 ## Benefits
