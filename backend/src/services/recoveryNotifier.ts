@@ -48,6 +48,9 @@ import { config } from "../config";
 import { withServiceRole } from "../db";
 import { getDevicesForAccounts } from "./deviceRegistry";
 import { sendPushToAll } from "./pushSender";
+import { getVerifiedEmail } from "./emailVerification";
+import { sendRecoveryAlertEmail } from "./emailNotifier";
+import { revokeAllSessions } from "../utils/jwt";
 import { tNotification } from "./i18nHelper";
 import { isAssetUntrackedTopic, notifyAssetUntracked } from "./assetMigrationNotifier";
 import { bustContractCache } from "./sorobanCache";
@@ -268,6 +271,8 @@ async function pollEvents(
           topics: [
             // recovery.initiated, recovery.approved
             ["recovery", "*"],
+            // #38 — recovery executed: revoke the old admin's sessions
+            ["recovery_completed", "*"],
             // guardian.added, guardian.removed
             ["guardian", "*"],
             // migration.asset_untracked (#178)
@@ -322,6 +327,15 @@ async function processEvent(event: SorobanEvent): Promise<void> {
   const topic0 = extractTopicString(event.topic[0]);
   const topic1 = extractTopicString(event.topic[1]);
 
+  // #38 — once recovery executes, the old admin key is presumed lost or
+  // stolen: revoke every API session it holds so a thief cannot keep using
+  // a token minted before the recovery. The contract publishes
+  // `recovery_completed` ({ old_admin, new_admin, ... }).
+  if (topic0 === "recovery_completed" || (topic0 === "recovery" && topic1 === "completed")) {
+    await revokeSessionsAfterRecovery(event);
+    return;
+  }
+
   if (!topic0 || !topic1) return;
 
   if (isAssetUntrackedTopic(topic0, topic1)) {
@@ -358,6 +372,21 @@ async function processEvent(event: SorobanEvent): Promise<void> {
     console.log(
       `[recovery-notifier] owner alert (${topic0}.${topic1}) sent to ${ownerDevices.length} device(s) for ${ownerAddress}`
     );
+  }
+
+  // #90 — a recovery attempt also goes to the owner's verified email, so an
+  // owner whose devices are lost or compromised still hears about it.
+  if (isRecoveryInitiated) {
+    try {
+      const email = await withServiceRole((tx) => getVerifiedEmail(ownerAddress, tx), {
+        jobName: "recoveryNotifier.ownerEmail",
+      });
+      if (email) {
+        await sendRecoveryAlertEmail(email, event.id, ownerDevices[0]?.locale ?? "en");
+      }
+    } catch (err) {
+      console.error("[recovery-notifier] recovery alert email failed", (err as Error).message);
+    }
   }
 
   // SEP-30 recovery server integration (#260): when a recovery is initiated,
@@ -421,6 +450,24 @@ async function notifyGuardians(event: SorobanEvent, ownerAddress: string): Promi
   console.log(
     `[recovery-notifier] guardian approval request sent to ${devices.length} device(s)`
   );
+}
+
+async function revokeSessionsAfterRecovery(event: SorobanEvent): Promise<void> {
+  const payload = event.value?.value as { old_admin?: unknown; oldAdmin?: unknown } | undefined;
+  const oldAdmin =
+    payload && typeof payload === "object"
+      ? [payload.old_admin, payload.oldAdmin].find((v): v is string => typeof v === "string")
+      : undefined;
+  if (!oldAdmin) {
+    console.warn(`[recovery-notifier] recovery_completed ${event.id} carries no old_admin; no sessions revoked`);
+    return;
+  }
+  try {
+    const revoked = await revokeAllSessions(oldAdmin);
+    console.log(`[recovery-notifier] revoked ${revoked} session(s) of ${oldAdmin} after recovery ${event.id}`);
+  } catch (err) {
+    console.error("[recovery-notifier] session revocation after recovery failed", (err as Error).message);
+  }
 }
 
 function extractTopicString(topic: SorobanEventValue | undefined): string | null {

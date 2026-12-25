@@ -17,6 +17,15 @@ jest.mock("../../src/services/deviceRegistry", () => ({
 jest.mock("../../src/services/pushSender", () => ({
   sendPushToAll: jest.fn(),
 }));
+jest.mock("../../src/services/emailVerification", () => ({
+  getVerifiedEmail: jest.fn(),
+}));
+jest.mock("../../src/services/emailNotifier", () => ({
+  sendRecoveryAlertEmail: jest.fn(),
+}));
+jest.mock("../../src/utils/jwt", () => ({
+  revokeAllSessions: jest.fn().mockResolvedValue(2),
+}));
 jest.mock("../../src/services/i18nHelper", () => ({
   tNotification: jest.fn((key: string) => key),
 }));
@@ -33,6 +42,9 @@ import { getDevicesForAccounts } from "../../src/services/deviceRegistry";
 import { sendPushToAll } from "../../src/services/pushSender";
 import { notifyAssetUntracked } from "../../src/services/assetMigrationNotifier";
 import { bustContractCache } from "../../src/services/sorobanCache";
+import { getVerifiedEmail } from "../../src/services/emailVerification";
+import { sendRecoveryAlertEmail } from "../../src/services/emailNotifier";
+import { revokeAllSessions } from "../../src/utils/jwt";
 import { __testing, fetchSep30Signers } from "../../src/services/recoveryNotifier";
 
 const { processEvent, pollEvents, extractTopicString, extractAddress, extractGuardianAddresses, setRedisClient } =
@@ -109,6 +121,33 @@ afterAll(() => {
 });
 
 describe("processEvent", () => {
+  it("revokes the old admin's sessions on recovery_completed (#38)", async () => {
+    await processEvent({
+      id: "rec-done",
+      contractId: CONTRACT,
+      topic: [{ type: "symbol", value: "recovery_completed" }, { type: "u32", value: 1 as never }],
+      value: { type: "map", value: { old_admin: OWNER, new_admin: G1 } as never },
+      ledger: 1,
+    } as never);
+    expect(revokeAllSessions).toHaveBeenCalledWith(OWNER);
+    expect(sendPushToAll).not.toHaveBeenCalled();
+  });
+
+  it("emails the owner's verified address on recovery.initiated", async () => {
+    (getVerifiedEmail as jest.Mock).mockResolvedValue("owner@example.com");
+    await processEvent(ev("recovery", "initiated", { owner: OWNER, guardians: [G1] }, "rec-email"));
+    expect(getVerifiedEmail).toHaveBeenCalledWith(OWNER, {});
+    expect(sendRecoveryAlertEmail).toHaveBeenCalledWith("owner@example.com", "rec-email", "en");
+  });
+
+  it("sends no recovery email without a verified address, or for other events", async () => {
+    (getVerifiedEmail as jest.Mock).mockResolvedValue(null);
+    await processEvent(ev("recovery", "initiated", { owner: OWNER, guardians: [] }, "rec-none"));
+    (getVerifiedEmail as jest.Mock).mockResolvedValue("owner@example.com");
+    await processEvent(ev("recovery", "approved", { owner: OWNER }, "rec-approved"));
+    expect(sendRecoveryAlertEmail).not.toHaveBeenCalled();
+  });
+
   it("alerts the owner and guardians on recovery.initiated", async () => {
     await processEvent(ev("recovery", "initiated", { owner: OWNER, guardians: [G1, G2, OWNER] }));
     const calls = (sendPushToAll as jest.Mock).mock.calls;
