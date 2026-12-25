@@ -1,4 +1,5 @@
 import { config } from "../config";
+import { AppError } from "../errors/appError";
 
 /**
  * Builds a network-scoped Redis key to prevent cross-network key collisions
@@ -14,22 +15,21 @@ export function scopedKey(key: string, network: string = config.STELLAR_NETWORK)
 }
 
 /**
- * Returns the current active network identifier.
+ * Thrown when stored state or a request is tagged with a network other than
+ * the active one. Same API contract as a wrong-network signature:
+ * 400 INVALID_TRANSACTION with `details.reason = "WRONG_NETWORK"`.
  */
-export function currentNetwork(): string {
-  return config.STELLAR_NETWORK;
-}
-
-/**
- * Error thrown when an envelope targets a network other than the active one.
- */
-export class NetworkMismatchError extends Error {
-  readonly code = "NETWORK_MISMATCH";
+export class NetworkMismatchError extends AppError {
   readonly expected: string;
   readonly actual: string;
 
   constructor(actual: string, expected: string = config.STELLAR_NETWORK) {
-    super(`Network mismatch: expected "${expected}" but received "${actual}"`);
+    super(`Network mismatch: expected "${expected}" but received "${actual}"`, {
+      code: "INVALID_TRANSACTION",
+      status: 400,
+      retryable: false,
+      details: { reason: "WRONG_NETWORK", expected, actual },
+    });
     this.name = "NetworkMismatchError";
     this.expected = expected;
     this.actual = actual;
@@ -45,11 +45,4 @@ export function assertNetwork(network: string | undefined | null, expected: stri
   if (!network || network !== expected) {
     throw new NetworkMismatchError(network ?? "<missing>", expected);
   }
-}
-
-/**
- * Returns true when the given network matches the active network.
- */
-export function isNetworkMatch(network: string | undefined | null, expected: string = config.STELLAR_NETWORK): boolean {
-  return !!network && network === expected;
 }
