@@ -29,15 +29,14 @@ on:
 concurrency: ${{ github.workflow }}-${{ github.ref }}
 
 permissions:
-  contents: write
-  pull-requests: write
-  # id-token: npm provenance and keyless Sigstore signing.
-  # attestations: SLSA provenance attestations.
-  id-token: write
-  attestations: write
+  contents: read
 
 jobs:
   version-or-publish:
+    permissions:
+      contents: write       # changesets version commit
+      pull-requests: write  # changesets release PR
+      id-token: write       # npm provenance
     if: github.event_name == 'push' && github.ref == 'refs/heads/main'
     runs-on: ubuntu-latest
     outputs:
