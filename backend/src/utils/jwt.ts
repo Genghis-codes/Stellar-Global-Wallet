@@ -89,20 +89,34 @@ export function verifyAccessToken(token: string): TokenPayload {
     if (!key) {
       throw new jwt.JsonWebTokenError("unknown kid");
     }
-    return jwt.verify(
-      token,
-      key.publicKey.export({ type: "spki", format: "pem" }) as string,
-      { algorithms: ["RS256"] }
-    ) as TokenPayload;
+    return assertAccessPayload(
+      jwt.verify(token, key.publicKey.export({ type: "spki", format: "pem" }) as string, {
+        algorithms: ["RS256"],
+      })
+    );
   }
 
   // Fallback: try the current key (handles tokens where kid header is missing).
   const currentKey = getCurrentKey();
-  return jwt.verify(
-    token,
-    currentKey.publicKey.export({ type: "spki", format: "pem" }) as string,
-    { algorithms: ["RS256"] }
-  ) as TokenPayload;
+  return assertAccessPayload(
+    jwt.verify(token, currentKey.publicKey.export({ type: "spki", format: "pem" }) as string, {
+      algorithms: ["RS256"],
+    })
+  );
+}
+
+/** Only `type: "access"` tokens with a subject may authenticate a request. */
+function assertAccessPayload(payload: string | jwt.JwtPayload): TokenPayload {
+  if (
+    typeof payload !== "object" ||
+    payload === null ||
+    payload.type !== "access" ||
+    typeof payload.sub !== "string" ||
+    payload.sub.length === 0
+  ) {
+    throw new jwt.JsonWebTokenError("not an access token");
+  }
+  return payload as unknown as TokenPayload;
 }
 
 /**
