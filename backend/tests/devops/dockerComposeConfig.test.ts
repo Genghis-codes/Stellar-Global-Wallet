@@ -94,7 +94,8 @@ describe("docker compose seed and healthchecks (#475)", () => {
     const rootReadme = fs.readFileSync(path.join(repoRoot, "README.md"), "utf8");
     const backendReadme = fs.readFileSync(path.join(repoRoot, "backend/README.md"), "utf8");
     expect(rootReadme).toMatch(/docker compose up --build/);
-    expect(rootReadme).toMatch(/docker compose up seed/);
+    // `up` runs the seed; the re-run command is documented once, in either README.
+    expect(`${rootReadme}\n${backendReadme}`).toMatch(/docker compose up seed/);
     expect(backendReadme).toMatch(/docker compose up --build/);
     expect(backendReadme).toMatch(/seed:demo/);
   });

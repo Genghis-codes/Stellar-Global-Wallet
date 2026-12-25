@@ -1,4 +1,12 @@
 import * as StellarSdk from "@stellar/stellar-sdk";
+
+// Read-your-writes markers live in Redis; keep the unit under test off the
+// network (a real client also stalls under the fake timers used below).
+jest.mock("../../src/services/sorobanCache", () => ({
+  ...jest.requireActual("../../src/services/sorobanCache"),
+  markPendingTransaction: jest.fn(async () => undefined),
+  clearPendingTransaction: jest.fn(async () => undefined),
+}));
 import { SorobanService } from "../../src/services/soroban";
 import { SorobanSimulationError, SorobanTransactionError } from "../../src/services/sorobanErrors";
 
