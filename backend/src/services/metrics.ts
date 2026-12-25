@@ -234,6 +234,10 @@ function register<T extends Counter | Histogram | Gauge>(metric: T): T {
 }
 
 export const metrics = {
+  /** #219 — Postgres pool connections by state (total / idle / waiting). */
+  dbPoolConnections: register(
+    new Gauge("db_pool_connections", "Postgres pool connections, by state (total, idle, waiting)")
+  ),
   /** #194 — signed envelopes refused at /wallet/submit, by reason. */
   submitRejected: register(
     new Counter("wallet_submit_rejected_total", "Signed envelopes refused before relay, by reason")

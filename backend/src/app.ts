@@ -36,7 +36,7 @@ import { AppError, NotFoundError } from "./errors/appError";
 import { PriceHistoryService, PriceService, createDefaultPriceServices } from "./services/price";
 import { loadOpenApiSpec } from "./openapi";
 import { PgTransactionStore, type TransactionStore } from "./services/transactionStatus";
-import { rawPool } from "./db";
+import { getPoolMetrics, rawPool } from "./db";
 
 // #23 — inbound request IDs are only trusted if they match this format.
 // Anything else (newlines, control chars, oversized values) is discarded
@@ -485,6 +485,10 @@ export function createApp(
 
   // #194/#197/#222 — Prometheus text metrics endpoint: exposed at root /metrics and /api/v1/health/metrics
   const handleMetrics = (_req: express.Request, res: express.Response) => {
+    const poolMetrics = getPoolMetrics();
+    metrics.dbPoolConnections.set(poolMetrics.total, { state: "total" });
+    metrics.dbPoolConnections.set(poolMetrics.idle, { state: "idle" });
+    metrics.dbPoolConnections.set(poolMetrics.waiting, { state: "waiting" });
     res.type("text/plain; version=0.0.4").send(renderMetrics());
   };
   app.get("/metrics", handleMetrics);

@@ -15,7 +15,14 @@ import { ensureActivityFeedTable } from "./services/activityFeed";
 import { runMigrations } from "./migrations/runner";
 
 const POOL_MAX_CLIENTS = config.NODE_ENV === "production" ? 20 : 10;
-const SLOW_QUERY_THRESHOLD_MS = 200;
+const DEFAULT_SLOW_QUERY_THRESHOLD_MS = 200;
+
+/** Slow-query log threshold (#219); override with SLOW_QUERY_THRESHOLD_MS. */
+function slowQueryThresholdMs(): number {
+  const raw = Number(process.env.SLOW_QUERY_THRESHOLD_MS);
+  return Number.isFinite(raw) && raw >= 0 ? raw : DEFAULT_SLOW_QUERY_THRESHOLD_MS;
+}
+const SLOW_QUERY_THRESHOLD_MS = slowQueryThresholdMs();
 
 export { getCurrentRlsContext, RlsExecutionContext, runWithRequestAccount };
 
@@ -321,6 +328,29 @@ export function createRlsAwarePool(backingPool: TransactionalPool): Pool {
 }
 
 export const pool: Pool = createRlsAwarePool(rawPool);
+
+/** Pool gauge values for metrics/health endpoints (#219). */
+export interface PoolMetrics {
+  total: number;
+  idle: number;
+  waiting: number;
+}
+
+export function getPoolMetrics(): PoolMetrics {
+  return {
+    total: rawPool.totalCount,
+    idle: rawPool.idleCount,
+    waiting: rawPool.waitingCount,
+  };
+}
+
+/** Runs a query through the RLS-aware pool (slow queries are logged). */
+export function query<R extends QueryResultRow = any>(
+  queryText: string,
+  values?: any[]
+): Promise<QueryResult<R>> {
+  return pool.query<R>(queryText, values);
+}
 
 /**
  * Enables and forces PostgreSQL Row-Level Security on every user-scoped table,
