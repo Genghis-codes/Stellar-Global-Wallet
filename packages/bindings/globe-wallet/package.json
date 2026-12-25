@@ -1,5 +1,7 @@
 {
   "version": "0.0.0",
+  "private": true,
+  "license": "UNLICENSED",
   "name": "@globe-wallet/bindings-globe-wallet",
   "description": "Generated TypeScript bindings for the globe-wallet Soroban contract. Do not hand-edit — regenerated from the built contract wasm by .github/workflows/contract-bindings.yml.",
   "type": "module",
@@ -16,15 +18,10 @@
   "devDependencies": {
     "typescript": "^5.9.3"
   },
-  "license": "MIT",
   "files": [
     "dist",
     "README.md"
   ],
-  "publishConfig": {
-    "access": "public",
-    "provenance": true
-  },
   "repository": {
     "type": "git",
     "url": "git+https://github.com/Genghis-codes/Stellar-Global-Wallet.git",

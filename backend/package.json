@@ -2,6 +2,7 @@
   "name": "globe-wallet-backend",
   "version": "0.1.0",
   "private": true,
+  "license": "UNLICENSED",
   "description": "GlobeWallet REST API — Node.js + Express + TypeScript",
   "main": "dist/index.js",
   "scripts": {

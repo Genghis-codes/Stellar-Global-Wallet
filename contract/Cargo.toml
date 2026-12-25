@@ -8,6 +8,11 @@ members = [
     "contracts/account-factory",
 ]
 
+# SGW is proprietary (see /LICENSE); no crate is published.
+[workspace.package]
+license-file = "../LICENSE"
+publish = false
+
 [workspace.dependencies]
 # NOTE: do not add `features = ["testutils"]` here — each contract already
 # re-adds it correctly under its own [dev-dependencies]. Enabling it on the

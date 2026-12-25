@@ -2,6 +2,8 @@
 name = "token-wrapper"
 version = "0.1.0"
 edition = "2021"
+license-file.workspace = true
+publish.workspace = true
 
 [lib]
 crate-type = ["cdylib", "rlib"]

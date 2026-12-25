@@ -1,6 +1,7 @@
 {
   "name": "stellar-global-wallet",
   "private": true,
+  "license": "UNLICENSED",
   "description": "Workspace root for GlobeWallet: the backend API, the web frontend and the publishable packages/*. The Rust contracts in contract/ keep their own cargo tooling.",
   "workspaces": [
     "backend",

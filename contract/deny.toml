@@ -10,6 +10,9 @@ yanked = "deny"
 version = 2
 allow = ["MIT", "Apache-2.0", "Apache-2.0 WITH LLVM-exception", "BSD-3-Clause", "BSD-2-Clause", "ISC", "Unicode-3.0", "Unicode-DFS-2016", "CC0-1.0", "Zlib"]
 confidence-threshold = 0.9
+# Our own crates are proprietary (license-file = /LICENSE) and publish = false;
+# licence checks apply to third-party dependencies only.
+private = { ignore = true }
 
 [bans]
 multiple-versions = "warn"
