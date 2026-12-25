@@ -1,0 +1,7 @@
+# cargo-audit config (CI supply-chain job). Mirrors the ignores in deny.toml.
+# TODO: remove on the next soroban-sdk / soroban-env-host bump.
+[advisories]
+ignore = [
+  "RUSTSEC-2026-0387", # crypto-bigint 0.5.5: transitive via soroban-env-host 30, no compatible fix
+  "RUSTSEC-2026-0620", # curve25519-dalek 4.1.3: transitive via soroban-env-host 30, no compatible fix
+]
