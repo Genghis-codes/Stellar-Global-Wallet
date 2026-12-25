@@ -85,20 +85,28 @@ describe('requireAccountMatch authz matrix', () => {
   });
 
   describe('ambiguous requests', () => {
-    it('rejects own sourcePublicKey with victim user', async () => {
+    // A route that declares its actor field is decided by that field alone
+    // (a guardian change legitimately names both `admin` and `guardian`);
+    // routes without a declared field reject conflicting actor fields.
+    it('rejects conflicting actor fields on a route with no declared actor', async () => {
       const res = await request(app)
-        .post('/source')
+        .post('/unprotected')
         .set(authHeader(OWN))
         .send({ sourcePublicKey: OWN, user: VICTIM });
       expect(res.status).toBe(403);
     });
 
-    it('rejects own user with victim guardian', async () => {
-      const res = await request(app)
+    it('decides a declared route on its own field only', async () => {
+      const own = await request(app)
         .post('/user')
         .set(authHeader(OWN))
         .send({ user: OWN, guardian: VICTIM });
-      expect(res.status).toBe(403);
+      expect(own.status).toBe(200);
+      const victim = await request(app)
+        .post('/user')
+        .set(authHeader(OWN))
+        .send({ user: VICTIM, guardian: OWN });
+      expect(victim.status).toBe(403);
     });
 
     it('allows multiple actor fields when they agree', async () => {

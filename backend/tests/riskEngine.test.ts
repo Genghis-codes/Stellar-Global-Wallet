@@ -363,7 +363,8 @@ describe("risk engine (#386)", () => {
         for (let i = 0; i < CONFIG.velocityMaxCount; i++) {
           // Builds without a deviceId keep the final device signal live.
           recordBuild(
-            fullInput({ deviceId: undefined, destination: DESTINATION }),
+            // A different destination, so the assessed one is still new.
+            fullInput({ deviceId: undefined, destination: "G" + "C".repeat(55) }),
             config,
             clock,
             hash,
@@ -386,7 +387,8 @@ describe("risk engine (#386)", () => {
         const assessment = assessRisk(fullInput(), config, clock, hash);
 
         expect(assessment.score).toBe(45);
-        expect(assessment.level).toBe("low");
+        // Below the custom step-up threshold, but 30+ is still "medium".
+        expect(assessment.level).toBe("medium");
         expect(assessment.stepUpRequired).toBe(false);
       });
     });

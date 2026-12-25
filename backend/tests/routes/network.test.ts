@@ -2,9 +2,12 @@ import express from "express";
 import request from "supertest";
 import { createNetworkRouter, FALLBACK_FEES } from "../../src/routes/network";
 
-function appWith(fetcher: () => Promise<any>) {
+// The Soroban RPC side is stubbed out (unreachable) so no test touches the network.
+function appWith(fetcher: () => Promise<any>, sorobanFetcher: () => Promise<any> = async () => {
+  throw new Error("ECONNREFUSED");
+}) {
   const app = express();
-  app.use("/api/v1/network", createNetworkRouter(fetcher));
+  app.use("/api/v1/network", createNetworkRouter(fetcher, sorobanFetcher));
   return app;
 }
 
@@ -18,7 +21,7 @@ describe("GET /api/v1/network/fees", () => {
   it("maps p10/p50/p90 to low/normal/high", async () => {
     const res = await request(appWith(async () => stats)).get("/api/v1/network/fees");
     expect(res.status).toBe(200);
-    expect(res.body).toEqual({
+    expect(res.body).toMatchObject({
       low: { stroops: "100", xlm: "0.0000100" },
       normal: { stroops: "200", xlm: "0.0000200" },
       high: { stroops: "1500", xlm: "0.0001500" },
@@ -49,6 +52,7 @@ describe("GET /api/v1/network/fees", () => {
       })
     ).get("/api/v1/network/fees");
     expect(res.status).toBe(200);
-    expect(res.body).toEqual(FALLBACK_FEES);
+    expect(res.body).toMatchObject(FALLBACK_FEES);
+    expect(res.body.soroban.source).toBe("fallback");
   });
 });
