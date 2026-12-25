@@ -115,23 +115,23 @@ describe("TransactionStatus cross-instance delivery", () => {
     it("publishes to Redis channel", async () => {
       const publisher = new RedisTransactionPublisher(TEST_CHANNEL);
       await publisher.connect();
+      await redis.connect();
 
-      const publishPromise = new Promise<void>((resolve, reject) => {
-        redis.subscribe(TEST_CHANNEL, (message, channel) => {
-          expect(channel).toBe(TEST_CHANNEL);
-          const data = JSON.parse(message);
-          expect(data.hash).toBe("redis-test-hash");
-          expect(data.status).toBe("success");
+      let received: { hash: string; status: string } | undefined;
+      const delivered = new Promise<void>((resolve) => {
+        void redis.subscribe(TEST_CHANNEL, (message) => {
+          received = JSON.parse(message);
           resolve();
         });
       });
+      await new Promise((resolve) => setTimeout(resolve, 100)); // let SUBSCRIBE land
 
       await publisher.publish("redis-test-hash", "success", { ledger: 12345 });
-
       await Promise.race([
-        publishPromise,
+        delivered,
         new Promise((_, reject) => setTimeout(() => reject(new Error("Timeout waiting for Redis message")), 3000)),
       ]);
+      expect(received).toMatchObject({ hash: "redis-test-hash", status: "success" });
     });
 
     it("delivers to multiple subscribers on different connections", async () => {
@@ -189,51 +189,40 @@ describe("TransactionStatus cross-instance delivery", () => {
     });
 
     it("returns RedisTransactionPublisher in production", () => {
-      const originalEnv = process.env.NODE_ENV;
-      const originalRedisUrl = process.env.REDIS_URL;
+      // config is parsed once at import, so switch the parsed value.
+      const restore = jest.replaceProperty(config, "NODE_ENV", "production");
       try {
-        process.env.NODE_ENV = "production";
-        process.env.REDIS_URL = TEST_REDIS_URL;
-        const publisher = createTransactionPublisher();
-        expect(publisher).toBeInstanceOf(RedisTransactionPublisher);
+        expect(createTransactionPublisher()).toBeInstanceOf(RedisTransactionPublisher);
       } finally {
-        process.env.NODE_ENV = originalEnv;
-        process.env.REDIS_URL = originalRedisUrl;
+        restore.restore();
       }
     });
   });
 
   describe("cross-instance integration (simulated)", () => {
     it("simulates two instances sharing status via Redis", async () => {
+      // Instance 1 publishes; instance 2's SSE side listens on its own connection.
       const publisherInstance1 = new RedisTransactionPublisher(TEST_CHANNEL);
-      const publisherInstance2 = new RedisTransactionPublisher(TEST_CHANNEL);
       await publisherInstance1.connect();
-      await publisherInstance2.connect();
+      const subscriber = createClient({ url: TEST_REDIS_URL });
+      await subscriber.connect();
 
-      // Instance 1: Publisher (simulates API processing transaction)
-      const deliveryPromise = new Promise<void>((resolve) => {
-        // Instance 2: Subscriber (simulates SSE endpoint serving client)
-        const subscriber = createClient({ url: TEST_REDIS_URL });
-        subscriber.subscribe(TEST_CHANNEL, (message) => {
-          const data = JSON.parse(message);
-          expect(data.hash).toBe("cross-instance-test");
-          expect(data.status).toBe("success");
-          expect(data.ledger).toBe(99999);
-          subscriber.quit();
+      let received: { hash: string; status: string; ledger?: number } | undefined;
+      const delivered = new Promise<void>((resolve) => {
+        void subscriber.subscribe(TEST_CHANNEL, (message) => {
+          received = JSON.parse(message);
           resolve();
         });
-
-        setTimeout(() => {
-          throw new Error("Timeout waiting for cross-instance delivery");
-        }, 3000);
       });
+      await new Promise((resolve) => setTimeout(resolve, 100));
 
-      // Instance 1 publishes update
       await publisherInstance1.publish("cross-instance-test", "success", { ledger: 99999 });
-
-      await deliveryPromise;
-
-      await publisherInstance2.connect(); // Ensure cleanup doesn't fail
+      await Promise.race([
+        delivered,
+        new Promise((_, reject) => setTimeout(() => reject(new Error("Timeout waiting for cross-instance delivery")), 3000)),
+      ]);
+      expect(received).toMatchObject({ hash: "cross-instance-test", status: "success", ledger: 99999 });
+      await subscriber.quit();
     });
 
     it("delivers to subscriber that connects after initial status", async () => {
