@@ -86,6 +86,9 @@ jobs:
             sleep 2
           done
           echo "Postgres/Redis failed to become ready." >&2
+          docker compose ps -a || true
+          docker compose exec -T postgres pg_isready -U user -d globewallet || true
+          docker compose exec -T redis redis-cli ping || true
           exit 1
 
       - name: Deploy contracts via deploy-local.sh

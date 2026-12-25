@@ -5,7 +5,7 @@ import { parse } from "yaml";
 interface ComposeService {
   build?: string | { context?: string; dockerfile?: string; target?: string };
   command?: string | string[];
-  env_file?: string | string[];
+  env_file?: string | Array<string | { path: string; required?: boolean }>;
   depends_on?: Record<string, string | { condition?: string }> | string[];
   healthcheck?: {
     test?: string | string[];
@@ -70,7 +70,7 @@ describe("docker compose seed and healthchecks (#475)", () => {
       target: "seed",
     });
     expect(seed?.command).toEqual(["npm", "run", "seed:demo", "--workspace", "backend"]);
-    expect(seed?.env_file).toEqual(["backend/.env"]);
+    expect(seed?.env_file).toEqual([{ path: "backend/.env", required: false }]);
     expect(dependsOnCondition("seed", "postgres")).toBe("service_healthy");
     expect(dependsOnCondition("seed", "redis")).toBe("service_healthy");
     expect(dependsOnCondition("backend", "seed")).toBe("service_completed_successfully");
