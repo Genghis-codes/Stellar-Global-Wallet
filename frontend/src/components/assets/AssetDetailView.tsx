@@ -163,7 +163,7 @@ export function AssetDetailView({ code, issuer }: { code: string; issuer: string
                 <div className="flex items-start gap-4">
                   {meta?.image && (
                     // eslint-disable-next-line @next/next/no-img-element -- arbitrary issuer domains; next/image would need each whitelisted.
-                    <img src={meta.image} alt="" className="h-12 w-12 shrink-0 rounded-full bg-surface-muted object-cover" />
+                    <img src={meta.image} alt="" loading="lazy" decoding="async" className="h-12 w-12 shrink-0 rounded-full bg-surface-muted object-cover" />
                   )}
                   <dl className="flex-1 divide-y divide-border">
                     {meta?.desc && <Row label="Description">{meta.desc}</Row>}
