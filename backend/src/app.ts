@@ -12,6 +12,7 @@ import { createTransactionsRouter } from "./routes/transactions";
 import { createPriceRouter } from "./routes/price";
 import { createAssetsRouter } from "./routes/assets";
 import { authRouter } from "./routes/auth";
+import { createSessionsRouter } from "./routes/sessions";
 import { cspReportRouter } from "./routes/cspReport";
 import { flagsRouter } from "./routes/flags";
 import { devicesRouter } from "./routes/devices";
@@ -581,6 +582,8 @@ export function createApp(
   app.use("/api/v1/flags", flagsRouter);
   // #87 — push notification device registration
   app.use("/api/v1/me/devices", devicesRouter);
+  // List and revoke the caller's sessions (docs/operations/session-store.md)
+  app.use("/api/v1/me/sessions", createSessionsRouter());
   // #90 — email notification fallback (verified email management)
   app.use("/api/v1/me/email", emailRouter);
   // GDPR/CCPA — export and erase the caller's stored personal data

@@ -422,6 +422,28 @@ export const ROUTE_AUTHZ_POLICY: readonly RouteAuthzEntry[] = [
   },
   {
     method: "GET",
+    path: "/api/v1/me/sessions",
+    authzClass: "authenticated-self",
+    rationale: "Lists sessions strictly for req.user.sub.",
+    buildRequest: () => ({ path: "/api/v1/me/sessions" }),
+  },
+  {
+    method: "DELETE",
+    path: "/api/v1/me/sessions",
+    authzClass: "authenticated-self",
+    rationale: "Revokes the caller's other sessions; scoped to req.user.sub.",
+    buildRequest: () => ({ path: "/api/v1/me/sessions" }),
+  },
+  {
+    method: "DELETE",
+    path: "/api/v1/me/sessions/:id",
+    authzClass: "authenticated-self",
+    rationale: "Revokes a session only when it belongs to req.user.sub (other account receives 404).",
+    buildRequest: () => ({ path: "/api/v1/me/sessions/00000000-0000-4000-8000-000000000000" }),
+    otherAccountExpectedStatuses: [404],
+  },
+  {
+    method: "GET",
     path: "/api/v1/me/email",
     authzClass: "authenticated-self",
     rationale: "Reads verified email strictly for req.user.sub.",

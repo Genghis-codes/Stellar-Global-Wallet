@@ -3,6 +3,7 @@ import { randomUUID } from "crypto";
 import { createClient, RedisClientType } from "redis";
 import { config } from "../config";
 import { getCurrentKey, findKeyByKid } from "./jwtKeys";
+import { UnauthorizedError } from "../errors/appError";
 
 export type AuthMethod = "api-key" | "sep10";
 
@@ -53,6 +54,33 @@ const REFRESH_EXPIRY_MS = 7 * 24 * 60 * 60 * 1000;
 const REFRESH_KEY_PREFIX = `orbit-wal:${config.STELLAR_NETWORK}:refresh-token:`;
 const SESSION_KEY_PREFIX = `orbit-wal:${config.STELLAR_NETWORK}:session:`;
 const ACCOUNT_SESSIONS_KEY_PREFIX = `orbit-wal:${config.STELLAR_NETWORK}:account-sessions:`;
+/** Tombstone left by a rotation: presenting a rotated token again is reuse. */
+const USED_REFRESH_KEY_PREFIX = `orbit-wal:${config.STELLAR_NETWORK}:refresh-token-used:`;
+
+/**
+ * Atomically consume a refresh token and leave a tombstone holding its
+ * record, so a later replay of the same token can be told apart from a
+ * token that never existed.
+ */
+const CONSUME_REFRESH_SCRIPT = `
+local v = redis.call('GETDEL', KEYS[1])
+if v then redis.call('SET', KEYS[2], v, 'PX', ARGV[1]) end
+return v
+`;
+
+/**
+ * Raised when a refresh token that was already rotated is presented again.
+ * The token was either stolen or replayed, so the whole session (every
+ * token descended from the same login) has been revoked.
+ */
+export class TokenReuseError extends UnauthorizedError {
+  constructor() {
+    super(
+      "Refresh token was already used; the session has been revoked",
+      "TOKEN_REUSE_DETECTED"
+    );
+  }
+}
 
 export function generateAccessToken(sub: string, authMethod?: AuthMethod, sessionId?: string): string {
   const payload: TokenPayload & { session_id?: string } = { sub, type: "access" };
@@ -122,10 +150,7 @@ function assertAccessPayload(payload: string | jwt.JwtPayload): TokenPayload {
 /**
  * Redis-backed refresh-token store (issue #74). Replaces the old
  * process-local `Map` so refresh tokens survive restarts/deploys and are
- * visible to every instance sharing the same REDIS_URL — the same
- * cross-instance pattern already established by `RedisAccountLock`
- * (services/locks/redisAccountLock.ts), just applied to session state
- * instead of payment-submission locking.
+ * visible to every instance sharing the same REDIS_URL.
  *
  * Expiry is modeled with Redis's own TTL (PX) rather than a stored
  * `expiresAt` field plus a manual sweep — Redis reclaims the key itself,
@@ -147,6 +172,10 @@ export class RedisRefreshTokenStore {
 
   private key(token: string): string {
     return `${REFRESH_KEY_PREFIX}${token}`;
+  }
+
+  private usedKey(token: string): string {
+    return `${USED_REFRESH_KEY_PREFIX}${token}`;
   }
 
   private sessionKey(sessionId: string): string {
@@ -221,8 +250,24 @@ export class RedisRefreshTokenStore {
     // GETDEL consumes the token atomically: two concurrent refreshes with
     // the same token can no longer both read it before either deletes it,
     // which would mint two live sessions from one (possibly stolen) token.
-    const raw = await this.client.getDel(this.key(oldToken));
-    if (!raw) return null;
+    //
+    // The consumed token leaves a tombstone. If a token comes back after it
+    // was rotated, someone holds a copy (theft or replay): revoke the whole
+    // session family and tell the caller (OAuth 2.0 Security BCP, 4.14).
+    const raw = (await this.client.eval(CONSUME_REFRESH_SCRIPT, {
+      keys: [this.key(oldToken), this.usedKey(oldToken)],
+      arguments: [String(REFRESH_EXPIRY_MS)],
+    })) as string | null;
+    if (!raw) {
+      const used = await this.client.get(this.usedKey(oldToken));
+      if (!used) return null;
+      const usedRecord = JSON.parse(used) as RefreshRecord;
+      await this.revokeSession(usedRecord.sub, usedRecord.sessionId);
+      console.warn(
+        `[auth] refresh token reuse detected; revoked session ${usedRecord.sessionId}`
+      );
+      throw new TokenReuseError();
+    }
     const record = JSON.parse(raw) as RefreshRecord;
     if (record.revoked) return null;
 
@@ -315,6 +360,8 @@ export class RedisRefreshTokenStore {
 
     await this.client.del(this.sessionKey(sessionId));
     await this.client.sRem(this.accountSessionsKey(sub), sessionId);
+    // The session's current refresh token can no longer rotate (rotate
+    // checks the session record), so nothing else needs deleting.
     return true;
   }
 
@@ -424,4 +471,12 @@ export async function revokeAllSessions(
   keepSessionId?: string
 ): Promise<number> {
   return getDefaultStore().revokeAllSessions(sub, keepSessionId);
+}
+
+/** Close the shared session-store connection (graceful shutdown, tests). */
+export async function closeRefreshTokenStore(): Promise<void> {
+  const client = defaultClient;
+  defaultClient = undefined;
+  defaultStore = undefined;
+  if (client?.isOpen) await client.quit();
 }

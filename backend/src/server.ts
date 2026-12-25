@@ -17,6 +17,7 @@ import { startUpgradeWatcher } from "./services/upgradeWatcher";
 import { startInvalidationListener } from "./services/sorobanCache";
 import { startActivityFeedIndexer } from "./services/activityFeed";
 import { shutdownManager } from "./services/shutdown";
+import { closeRefreshTokenStore } from "./utils/jwt";
 import { assertNetworkConfigurationMatches } from "./utils/networkCheck";
 
 // A rejected promise nobody awaited (e.g. a fire-and-forget cache bust or
@@ -126,6 +127,11 @@ async function main() {
         submissionTracker.stop();
       },
       onDrainComplete: async () => {
+        try {
+          await closeRefreshTokenStore();
+        } catch (err) {
+          console.error("[shutdown] Error closing session store:", err);
+        }
         try {
           await pool.end();
         } catch (err) {

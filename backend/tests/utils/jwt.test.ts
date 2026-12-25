@@ -1,11 +1,16 @@
 import { createClient, RedisClientType } from "redis";
-import { RedisRefreshTokenStore, generateAccessToken, verifyAccessToken } from "../../src/utils/jwt";
+import {
+  RedisRefreshTokenStore,
+  TokenReuseError,
+  generateAccessToken,
+  verifyAccessToken,
+} from "../../src/utils/jwt";
 
 const REDIS_URL = process.env.REDIS_URL_TEST ?? "redis://localhost:6379";
 
 // These run against a real local Redis (redis-server on localhost:6379) —
 // the same real-Redis-over-mocking convention used by
-// tests/locks/redisAccountLock.test.ts. Two independent RedisRefreshTokenStore
+// tests/redis integration suites. Two independent RedisRefreshTokenStore
 // instances, each with their own Redis connection, stand in for two
 // separate API processes/instances sharing only REDIS_URL — proving state
 // genuinely flows through Redis and not through any accidental
@@ -48,14 +53,39 @@ describe("RedisRefreshTokenStore (real Redis, simulating two API instances)", ()
     expect(await storeB.getSub(token)).toBeNull();
   });
 
-  it("rotating an already-rotated token returns null (rotation invalidates the old token)", async () => {
+  it("reusing an already-rotated token raises TOKEN_REUSE_DETECTED and revokes the session family", async () => {
     const token = await storeA.generate("user-789");
 
     const first = await storeA.rotate(token);
     expect(first).not.toBeNull();
 
-    const second = await storeA.rotate(token);
-    expect(second).toBeNull();
+    // Replay of the rotated token, seen on the other instance.
+    await expect(storeB.rotate(token)).rejects.toMatchObject({
+      code: "TOKEN_REUSE_DETECTED",
+      status: 401,
+    });
+    await expect(storeB.rotate(token)).rejects.toBeInstanceOf(TokenReuseError);
+
+    // The whole family is dead: the legitimate holder's newer token can no
+    // longer rotate and the session is no longer active.
+    expect(await storeA.isSessionActive("user-789", first!.sessionId)).toBe(false);
+    expect(await storeA.rotate(first!.token)).toBeNull();
+    const left = await storeA.listSessions("user-789");
+    expect(left.map((x) => x.id)).not.toContain(first!.sessionId);
+  });
+
+  it("an unknown refresh token is simply invalid, not reuse", async () => {
+    expect(await storeA.rotate("never-issued-token")).toBeNull();
+  });
+
+  it("reuse revokes only the affected session, not the account's other sessions", async () => {
+    const a = await storeA.generateSession("user-multi");
+    const b = await storeA.generateSession("user-multi");
+    await storeA.rotate(a.token);
+    await expect(storeA.rotate(a.token)).rejects.toBeInstanceOf(TokenReuseError);
+    expect(await storeA.isSessionActive("user-multi", a.sessionId)).toBe(false);
+    expect(await storeA.isSessionActive("user-multi", b.sessionId)).toBe(true);
+    await storeA.revokeAllSessions("user-multi");
   });
 
   it("revocation on one instance prevents rotation on another", async () => {

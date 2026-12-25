@@ -229,6 +229,10 @@ jest.mock("../../src/utils/jwt", () => {
     })),
     rotateRefreshToken: jest.fn(async () => null),
     revokeRefreshToken: jest.fn(async () => undefined),
+    // /me/sessions: keep the matrix off Redis; scoping is by req.user.sub.
+    listSessions: jest.fn(async () => []),
+    revokeSession: jest.fn(async () => false),
+    revokeAllSessions: jest.fn(async () => 0),
   };
 });
 

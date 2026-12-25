@@ -55,7 +55,7 @@ export async function jwtAuth(req: Request, res: Response, next: NextFunction) {
       }
     }
 
-    req.user = { sub: payload.sub };
+    req.user = sessionId ? { sub: payload.sub, sessionId } : { sub: payload.sub };
     runWithRequestAccount(payload.sub, () => {
       next();
     });

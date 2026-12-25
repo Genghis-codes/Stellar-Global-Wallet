@@ -21,10 +21,25 @@ sessions and it was deleted in December 2026.
   sessions; GDPR erasure (`DELETE /api/v1/me/data`) revokes all of the account's
   sessions.
 
-## Not implemented
+- **Reuse detection.** Rotation consumes the token and leaves a tombstone
+  (`refresh-token-used:<token>`, same 7-day TTL) in one Lua script, so the
+  consume and the tombstone are atomic. Presenting a rotated token again
+  revokes that session (every token descended from the same login) and
+  returns `401 TOKEN_REUSE_DETECTED`; the legitimate holder's newer tokens
+  stop working too, so whoever has the real device signs in again. A token
+  that was never issued, or has expired, is still `401 REFRESH_TOKEN_INVALID`.
+  Trade-off: two tabs refreshing with the same token at the same moment count
+  as reuse. Clients should serialise refreshes.
 
-- Refresh-token reuse detection: the `TOKEN_REUSE_DETECTED` error code exists, but
-  a replayed (already consumed) token simply fails with a normal refresh error and
-  does not revoke the family.
-- There are no HTTP routes to list or revoke sessions (`listSessions` and
-  `revokeSession` exist in code only).
+## HTTP routes
+
+All need a Bearer access token and only touch the caller's own sessions.
+
+| Route | Result |
+| --- | --- |
+| `GET /api/v1/me/sessions` | `{ sessions: [{ id, userAgent, createdAt, lastUsedAt, current }] }`, newest first. `ipHash` is not returned. |
+| `DELETE /api/v1/me/sessions/:id` | `204`; `404` if the session is not the caller's; `400` if `id` is not a UUID. |
+| `DELETE /api/v1/me/sessions` | Revokes every session except the current one; `{ revoked: n }`. |
+
+Revocation is checked by `jwtAuth` on every request, so a revoked session's
+access token is rejected (`401 SESSION_REVOKED`) on every instance at once.
