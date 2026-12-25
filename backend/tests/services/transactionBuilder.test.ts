@@ -104,13 +104,13 @@ describe("buildPaymentTransaction", () => {
     const op = tx.operations[0] as StellarSdk.Operation.Payment;
     expect(op.destination).toBe(DEST);
     expect(op.asset.getCode()).toBe("USDC");
-    expect(tx.memo.value?.toString()).toBe("invoice 9");
+    expect(Buffer.from(tx.memo.value as Uint8Array).toString()).toBe("invoice 9");
   });
 
   it("round-trips through XDR", () => {
     const tx = buildPaymentTransaction(account(), DEST, "3");
     const back = new StellarSdk.Transaction(tx.toXDR(), config.NETWORK_PASSPHRASE);
-    expect(back.hash().equals(tx.hash())).toBe(true);
+    expect(Buffer.from(back.hash()).equals(Buffer.from(tx.hash()))).toBe(true);
   });
 
   it("rejects invalid amounts and assets", () => {
@@ -132,7 +132,7 @@ describe("path payments", () => {
     const op = tx.operations[0] as StellarSdk.Operation.PathPaymentStrictSend;
     expect(op).toMatchObject({ type: "pathPaymentStrictSend", sendAmount: "100.0000000", destMin: "9.5000000", destination: DEST });
     expect(op.path).toHaveLength(1);
-    expect(tx.memo.value?.toString()).toBe("swap");
+    expect(Buffer.from(tx.memo.value as Uint8Array).toString()).toBe("swap");
   });
 
   it("builds strict-receive with sendMax and destAmount", () => {
