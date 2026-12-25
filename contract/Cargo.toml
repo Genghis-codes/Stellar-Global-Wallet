@@ -4,6 +4,8 @@ members = [
     "contracts/globe-wallet",
     "contracts/token-wrapper",
     "contracts/passkey-account",
+    "contracts/smart-account",
+    "contracts/account-factory",
 ]
 
 [workspace.dependencies]
