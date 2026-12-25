@@ -593,6 +593,84 @@ const envSchema = z.object({
   SEP12_MAX_PAYLOAD_BYTES: z.coerce.number().int().positive().max(1_048_576).default(65_536),
 });
 
+// Env vars read directly via process.env outside the zod schema above.
+const EXTRA_KNOWN_ENV_VARS = [
+  "ACTIVITY_CURSOR_SECRET",
+  "AUDIT_LOG_RETENTION_DAYS",
+  "AWS_ACCESS_KEY_ID",
+  "AWS_REGION",
+  "AWS_SECRET_ACCESS_KEY",
+  "AWS_SESSION_TOKEN",
+  "DEVICE_RETENTION_DAYS",
+  "JWT_ACCESS_EXPIRES_IN",
+  "JWT_REFRESH_EXPIRES_IN",
+  "MANIFEST_REQUIRE_SIGNATURE",
+  "MANIFEST_TRUSTED_PUBLIC_KEYS",
+  "OPS_ALERT_PAGERDUTY_ROUTING_KEY",
+  "OPS_ALERT_SLACK_WEBHOOK_URL",
+  "RISK_HASH_SALT",
+  "RISK_RECOVERY_WINDOW_MS",
+  "RISK_STEP_UP_THRESHOLD",
+  "RISK_UNUSUAL_AMOUNT_THRESHOLD",
+  "RISK_VELOCITY_MAX_COUNT",
+  "RISK_VELOCITY_WINDOW_MS",
+  "SESSION_RETENTION_DAYS",
+  "SLOW_QUERY_THRESHOLD_MS",
+  "TELEMETRY_SAMPLE_RATE",
+  "VAPID_PRIVATE_KEY",
+  "VAPID_PUBLIC_KEY",
+  "VAPID_SUBJECT",
+] as const;
+
+const KNOWN_ENV_VARS: ReadonlySet<string> = new Set([
+  ...Object.keys(envSchema.shape),
+  ...EXTRA_KNOWN_ENV_VARS,
+]);
+
+// Prefixes owned by this service (first `_`-segment of every known var).
+// Generic runtime prefixes (NODE_OPTIONS, ...) are never flagged.
+const IGNORED_ENV_PREFIXES = new Set(["NODE", "NPM", "JEST"]);
+const KNOWN_ENV_PREFIXES: ReadonlySet<string> = new Set(
+  Array.from(KNOWN_ENV_VARS)
+    .filter((name) => name.includes("_"))
+    .map((name) => name.split("_")[0])
+    .filter((prefix) => !IGNORED_ENV_PREFIXES.has(prefix))
+);
+
+const SENSITIVE_ENV_PATTERN = /SECRET|TOKEN|PASSWORD|PRIVATE|_KEY|SALT|DATABASE_URL|REDIS_URL|WEBHOOK/;
+
+export interface ConfigValidationResult {
+  /** Env vars sharing a known prefix that this service never reads (likely typos). */
+  unknownVars: string[];
+  errors: string[];
+}
+
+/**
+ * Startup check: flags env vars that look like ours (known prefix) but are
+ * not read anywhere, e.g. `STELLAR_NETWROK`, so a typo does not silently
+ * fall back to a default.
+ */
+export function validateConfig(env: NodeJS.ProcessEnv = process.env): ConfigValidationResult {
+  const unknownVars = Object.keys(env)
+    .filter((name) => /^[A-Z][A-Z0-9_]*$/.test(name))
+    .filter((name) => !KNOWN_ENV_VARS.has(name))
+    .filter((name) => KNOWN_ENV_PREFIXES.has(name.split("_")[0]))
+    .sort();
+  const errors = unknownVars.map(
+    (name) => `Unknown environment variable ${name} (not read by the API; check for a typo)`
+  );
+  return { unknownVars, errors };
+}
+
+/** One-line `KEY=value` summary of the known env vars that are set; secrets redacted. */
+export function formatConfigSummary(env: NodeJS.ProcessEnv = process.env): string {
+  return Object.keys(env)
+    .filter((name) => KNOWN_ENV_VARS.has(name) && env[name] !== undefined)
+    .sort()
+    .map((name) => `${name}=${SENSITIVE_ENV_PATTERN.test(name) ? "[REDACTED]" : env[name]}`)
+    .join(" ");
+}
+
 export const config = envSchema.parse(process.env);
 
 // #292 — cross-field validation for the channel pool. Kept outside the zod

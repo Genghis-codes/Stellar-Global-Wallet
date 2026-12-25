@@ -1,5 +1,5 @@
 import "dotenv/config";
-import { config } from "./config";
+import { config, formatConfigSummary, validateConfig } from "./config";
 import { createApp } from "./app";
 import { ensureAuditTable, pool, rawPool } from "./db";
 import { PgTransactionStore } from "./services/transactionStatus";
@@ -32,6 +32,11 @@ process.on("uncaughtException", (err) => {
 });
 
 async function main() {
+  for (const warning of validateConfig(process.env).errors) {
+    console.warn(`[config] ${warning}`);
+  }
+  console.log(`[config] ${formatConfigSummary(process.env)}`);
+
   // #223 — Multi-network safety: verify Horizon and Soroban RPC endpoints match config
   if (config.NODE_ENV !== "test") {
     try {
