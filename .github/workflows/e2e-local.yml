@@ -98,6 +98,11 @@ jobs:
           chmod +x contract/scripts/deploy-local.sh
           ./contract/scripts/deploy-local.sh
           cat contract/deployments/local.json
+          # The E2E suite acts as the contract admin, which the constructor
+          # bound to the throwaway local deployer key.
+          ADMIN_SECRET="$(stellar keys secret local-deployer)"
+          echo "::add-mask::$ADMIN_SECRET"
+          echo "E2E_LOCAL_ADMIN_SECRET=$ADMIN_SECRET" >> "$GITHUB_ENV"
 
       - name: Install npm workspace dependencies
         run: npm ci

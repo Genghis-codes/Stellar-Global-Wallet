@@ -37,6 +37,7 @@ import {
   InMemoryBuiltTransactionStore,
 } from "../../src/services/builtTransactions";
 import { E2eArtifactRecorder } from "./helpers/e2eArtifacts";
+import { closeRefreshTokenStore } from "../../src/utils/jwt";
 
 const localE2eEnabled = process.env.E2E_LOCAL === "1";
 const maybeDescribe = localE2eEnabled ? describe : describe.skip;
@@ -262,6 +263,13 @@ maybeDescribe("Local quickstart E2E: contract + backend + SDK (#232)", () => {
       fundLocalAccount(friendbotUrl, horizonUrl),
     ]);
 
+    // The contract's admin is bound at deploy time by its constructor
+    // (deploy-local.sh passes the deployer). Act as that admin when the
+    // workflow exports its key; a random owner cannot administer the wallet.
+    if (process.env.E2E_LOCAL_ADMIN_SECRET) {
+      owner = StellarSdk.Keypair.fromSecret(process.env.E2E_LOCAL_ADMIN_SECRET);
+    }
+
     recorder.record("setup", "Funded 6 local quickstart accounts via Friendbot", {
       owner: owner.publicKey(),
       recipient: recipient.publicKey(),
@@ -275,6 +283,7 @@ maybeDescribe("Local quickstart E2E: contract + backend + SDK (#232)", () => {
       await new Promise<void>((resolve) => server.close(() => resolve()));
     }
     await pool.end().catch(() => undefined);
+    await closeRefreshTokenStore().catch(() => undefined);
   });
 
   async function runWithArtifactCapture(testName: string, fn: () => Promise<void>): Promise<void> {
@@ -401,10 +410,7 @@ maybeDescribe("Local quickstart E2E: contract + backend + SDK (#232)", () => {
         owner
       );
 
-      // 1. Initialize deployed globe-wallet with owner as admin.
-      const initTx = await ownerContract.initialize({ admin: owner.publicKey() });
-      await initTx.signAndSend();
-      recorder.record("contract", "Initialized globe-wallet admin", { admin: owner.publicKey() });
+      // 1. The admin was bound at deploy (constructor); the owner is that admin.
 
       const adminState = await sdk.request<{ admin: string; pendingAdmin: string | null }>(
         "/api/v1/contract/admin"
