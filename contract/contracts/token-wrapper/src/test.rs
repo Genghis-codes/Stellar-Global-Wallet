@@ -55,7 +55,11 @@ struct Setup<'a> {
 
 fn setup<'a>() -> Setup<'a> {
     let env = Env::default();
-    env.mock_all_auths();
+    // transfer_from moves funds with `token.transfer(from, ..)`, so `from`
+    // authorises a sub-invocation of the wrapper call (in production the
+    // owner signs the whole globe-wallet `send` tree). Plain mock_all_auths
+    // only mocks root invocations.
+    env.mock_all_auths_allowing_non_root_auth();
     env.ledger().set_sequence_number(100);
     let wrapper_id = env.register(TokenWrapper, ());
     let wrapper = TokenWrapperClient::new(&env, &wrapper_id);
