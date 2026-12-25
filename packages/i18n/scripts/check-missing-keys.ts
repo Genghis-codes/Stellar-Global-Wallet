@@ -63,8 +63,6 @@ const REQUIRED_NOTIFICATION_KEYS: string[] = [
   "email.verify.body",
   "email.recovery_initiated.subject",
   "email.recovery_initiated.body",
-  "email.large_send.subject",
-  "email.large_send.body",
   "migration.asset_untracked.title",
   "migration.asset_untracked.body",
   "migration.asset_untracked.body_limited",
