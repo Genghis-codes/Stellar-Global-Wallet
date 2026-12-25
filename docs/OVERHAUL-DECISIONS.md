@@ -21,3 +21,4 @@
 - Core: isKnownDevice deleted (the risk engine tracks devices itself).
 - Core: SECRET_PROVIDER honoured: secrets load from the configured provider before config is parsed (src/index.ts -> src/server.ts).
 - Core: backend/src/pagination.ts, TransactionSubmitter, idempotentSubmission and the deprecation middleware deleted (dead copies); orphan test suites for never-written modules deleted.
+- Code scanning (SGW): moved write permissions in codeql.yml and pr-malware-guard.yml to job level, fixed the regex escaping in a docs test and the exists-then-read race in gen-contract-spec. Dismissed 15 false positives (logSafe-sanitised logs, global rate limiter, null-prototype cookie map, scan-only PR checkouts), each with a reason. Scorecard maturity alerts (CII badge, code review, fuzzing, branch protection, maintained) were left open.
