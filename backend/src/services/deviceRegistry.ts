@@ -302,25 +302,6 @@ export function deviceToResponse(device: Device): DeviceResponse {
 }
 
 /**
- * Returns true when the given device token has been seen for the account
- * before (i.e. it is a known device).  Used by the outgoing-payment risk
- * engine (#278) to flag "new device" signals.  Comparison is done on the
- * salted fingerprint so no raw token is retained for risk purposes.
- */
-export async function isKnownDevice(
-  account: string,
-  token: string,
-  db: Pool = pool
-): Promise<boolean> {
-  const { rows } = await db.query<{ token: string }>(
-    `SELECT token FROM devices WHERE account = $1`,
-    [account]
-  );
-  const fingerprint = deviceFingerprint(token);
-  return rows.some((r) => deviceFingerprint(r.token) === fingerprint);
-}
-
-/**
  * Rename one of the account's devices (null clears the name). Returns the
  * updated device, or null when it doesn't exist or belongs to someone else.
  */
