@@ -313,7 +313,7 @@ describe("Postgres Row-Level Security for user-scoped tables (#282)", () => {
   const cosigner = StellarSdk.Keypair.random().publicKey();
 
   describe("DDL & policy bootstrap (ensureAuditTable / ensureRlsPolicies)", () => {
-    it("enables and forces RLS and installs isolation + service policies on all 6 user-scoped tables", async () => {
+    it("enables and forces RLS and installs isolation + service policies on every user-scoped table", async () => {
       const queries: string[] = [];
       const mockDb: Queryable = {
         query: jest.fn(async (sql: string) => {
@@ -551,7 +551,8 @@ describe("Postgres Row-Level Security for user-scoped tables (#282)", () => {
         await rawPool.query("SELECT 1");
         await ensureAuditTable(rawPool);
         pgAvailable = true;
-      } catch {
+      } catch (err) {
+        if (process.env.TEST_REQUIRE_POSTGRES === "1") console.error("[rls.test] Postgres unavailable:", err);
         pgAvailable = false;
       }
     }, 20_000);

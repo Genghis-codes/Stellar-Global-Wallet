@@ -2,7 +2,7 @@ import * as StellarSdk from "@stellar/stellar-sdk";
 import { config } from "../config";
 import type { PaymentHistoryItem, StellarService } from "./stellar";
 import type { PaymentFilters } from "./paymentFilters";
-import { pool } from "../db";
+import { pool, Queryable } from "../db";
 import { metrics } from "./metrics";
 
 export interface UnifiedActivityItem {
@@ -288,8 +288,8 @@ const horizonCache = new Map<
  * Ensures the activity feed database tables exist.
  * Must be called during app initialization.
  */
-export async function ensureActivityFeedTable(): Promise<void> {
-  await pool.query(`
+export async function ensureActivityFeedTable(db: Queryable = pool): Promise<void> {
+  await db.query(`
     CREATE TABLE IF NOT EXISTS activity_feed_events (
       id BIGSERIAL PRIMARY KEY,
       event_id VARCHAR(255) NOT NULL UNIQUE,
@@ -304,17 +304,17 @@ export async function ensureActivityFeedTable(): Promise<void> {
     )
   `);
 
-  await pool.query(`
+  await db.query(`
     CREATE INDEX IF NOT EXISTS activity_feed_events_contract_id_idx
       ON activity_feed_events (contract_id)
   `);
 
-  await pool.query(`
+  await db.query(`
     CREATE INDEX IF NOT EXISTS activity_feed_events_ledger_idx
       ON activity_feed_events (ledger)
   `);
 
-  await pool.query(`
+  await db.query(`
     CREATE TABLE IF NOT EXISTS activity_feed_cursor (
       id BIGSERIAL PRIMARY KEY,
       contract_id VARCHAR(56) NOT NULL UNIQUE,
@@ -324,7 +324,7 @@ export async function ensureActivityFeedTable(): Promise<void> {
     )
   `);
 
-  await pool.query(`
+  await db.query(`
     CREATE TABLE IF NOT EXISTS activity_feed_alerts (
       id BIGSERIAL PRIMARY KEY,
       alert_type VARCHAR(32) NOT NULL,
@@ -335,7 +335,7 @@ export async function ensureActivityFeedTable(): Promise<void> {
     )
   `);
 
-  await pool.query(`
+  await db.query(`
     CREATE INDEX IF NOT EXISTS activity_feed_alerts_created_at_idx
       ON activity_feed_alerts (created_at)
   `);

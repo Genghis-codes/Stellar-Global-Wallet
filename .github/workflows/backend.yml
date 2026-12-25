@@ -26,6 +26,35 @@ concurrency:
 jobs:
   build-and-test:
     runs-on: ubuntu-latest
+    # Real Postgres (RLS, contacts, GDPR jobs) and Redis (sessions, pub/sub)
+    # for the suites that exercise them; TEST_REQUIRE_POSTGRES turns a missing
+    # database into a failure instead of a silent skip.
+    services:
+      postgres:
+        image: postgres:16
+        env:
+          POSTGRES_USER: globewallet
+          POSTGRES_PASSWORD: globewallet
+          POSTGRES_DB: backend_test
+        ports:
+          - 5432:5432
+        options: >-
+          --health-cmd "pg_isready -U globewallet"
+          --health-interval 5s
+          --health-timeout 5s
+          --health-retries 10
+      redis:
+        image: redis:7
+        ports:
+          - 6379:6379
+        options: >-
+          --health-cmd "redis-cli ping"
+          --health-interval 5s
+          --health-timeout 5s
+          --health-retries 10
+    env:
+      TEST_DATABASE_URL: postgresql://globewallet:globewallet@localhost:5432/backend_test
+      TEST_REQUIRE_POSTGRES: "1"
 
     steps:
       - name: Check out repository
