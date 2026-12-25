@@ -134,7 +134,7 @@ describe("POST /api/v1/auth/refresh", () => {
     expect(res.body.refreshToken).not.toBe(refreshToken);
   });
 
-  it("rejects already-rotated refresh token", async () => {
+  it("rejects an already-rotated refresh token as reuse (TOKEN_REUSE_DETECTED)", async () => {
     const login = await request(app)
       .post("/api/v1/auth/login")
       .set("x-api-key", "test-api-key");
@@ -150,7 +150,7 @@ describe("POST /api/v1/auth/refresh", () => {
       .send({ refreshToken })
       .expect(401)
       .expect(({ body }) => {
-        expect(body.error.code).toBe("REFRESH_TOKEN_INVALID");
+        expect(body.error.code).toBe("TOKEN_REUSE_DETECTED");
       });
   });
 
