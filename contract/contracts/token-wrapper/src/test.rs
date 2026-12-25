@@ -36,11 +36,28 @@ impl MockToken {
     }
     pub fn transfer(env: Env, from: Address, to: Address, amount: i128) {
         from.require_auth();
+        Self::move_balance(&env, &from, &to, amount);
+    }
+    pub fn approve(env: Env, from: Address, spender: Address, amount: i128, _expiration_ledger: u32) {
+        from.require_auth();
+        env.storage().persistent().set(&(from, spender), &amount);
+    }
+    pub fn allowance(env: Env, from: Address, spender: Address) -> i128 {
+        env.storage().persistent().get(&(from, spender)).unwrap_or(0)
+    }
+    pub fn transfer_from(env: Env, spender: Address, from: Address, to: Address, amount: i128) {
+        spender.require_auth();
+        let allowed = Self::allowance(env.clone(), from.clone(), spender.clone());
+        assert!(allowed >= amount, "insufficient token allowance");
+        env.storage().persistent().set(&(from.clone(), spender), &(allowed - amount));
+        Self::move_balance(&env, &from, &to, amount);
+    }
+    fn move_balance(env: &Env, from: &Address, to: &Address, amount: i128) {
         let from_bal = Self::balance(env.clone(), from.clone());
         assert!(from_bal >= amount, "insufficient balance");
-        env.storage().persistent().set(&from, &(from_bal - amount));
+        env.storage().persistent().set(from, &(from_bal - amount));
         let to_bal = Self::balance(env.clone(), to.clone());
-        env.storage().persistent().set(&to, &(to_bal + amount));
+        env.storage().persistent().set(to, &(to_bal + amount));
     }
 }
 
@@ -55,11 +72,9 @@ struct Setup<'a> {
 
 fn setup<'a>() -> Setup<'a> {
     let env = Env::default();
-    // transfer_from moves funds with `token.transfer(from, ..)`, so `from`
-    // authorises a sub-invocation of the wrapper call (in production the
-    // owner signs the whole globe-wallet `send` tree). Plain mock_all_auths
-    // only mocks root invocations.
-    env.mock_all_auths_allowing_non_root_auth();
+    // Root-only auth mocking: proves `transfer_from` needs nothing but the
+    // spender's signature (SEP-41) and `approve` nothing but the owner's.
+    env.mock_all_auths();
     env.ledger().set_sequence_number(100);
     let wrapper_id = env.register(TokenWrapper, ());
     let wrapper = TokenWrapperClient::new(&env, &wrapper_id);
@@ -273,6 +288,93 @@ fn transfer_from_checks_decimals_hint() {
         s.wrapper.try_transfer_from(&s.spender, &s.token, &s.owner, &s.recipient, &1, &Some(18)),
         Err(Ok(WrapperError::DecimalsMismatch))
     );
+}
+
+// ── SEP-41 delegated spending ────────────────────────────────────────────────
+
+#[test]
+fn transfer_from_needs_only_the_spenders_auth() {
+    let s = setup();
+    s.wrapper.approve(&s.owner, &s.spender, &s.token, &500, &200, &None);
+    s.wrapper.transfer_from(&s.spender, &s.token, &s.owner, &s.recipient, &200, &None);
+    let auths = s.env.auths();
+    assert_eq!(auths.len(), 1, "only one address signed transfer_from");
+    assert_eq!(auths[0].0, s.spender);
+    assert_eq!(TokenClient::new(&s.env, &s.token).balance(&s.recipient), 200);
+}
+
+#[test]
+fn transfer_from_without_owner_signature_succeeds_with_explicit_auths() {
+    use soroban_sdk::testutils::{MockAuth, MockAuthInvoke};
+    use soroban_sdk::IntoVal;
+    let s = setup();
+    s.wrapper.approve(&s.owner, &s.spender, &s.token, &500, &200, &None);
+    // Only the spender's authorization entry is supplied; the owner's is not.
+    s.env.mock_auths(&[MockAuth {
+        address: &s.spender,
+        invoke: &MockAuthInvoke {
+            contract: &s.wrapper.address,
+            fn_name: "transfer_from",
+            args: (&s.spender, &s.token, &s.owner, &s.recipient, 50i128, None::<u32>).into_val(&s.env),
+            sub_invokes: &[],
+        },
+    }]);
+    s.wrapper.transfer_from(&s.spender, &s.token, &s.owner, &s.recipient, &50, &None);
+    assert_eq!(TokenClient::new(&s.env, &s.token).balance(&s.recipient), 50);
+    assert_eq!(s.wrapper.allowance(&s.owner, &s.spender, &s.token).amount, 450);
+}
+
+#[test]
+fn approve_grants_the_wrapper_a_token_allowance_covering_every_spender() {
+    let s = setup();
+    let token = TokenClient::new(&s.env, &s.token);
+    let other = Address::generate(&s.env);
+    s.wrapper.approve(&s.owner, &s.spender, &s.token, &500, &200, &None);
+    s.wrapper.approve(&s.owner, &other, &s.token, &300, &150, &None);
+    assert_eq!(token.allowance(&s.owner, &s.wrapper.address), 800);
+
+    // Replacing one spender's allowance swaps its share, not adds to it.
+    s.wrapper.approve(&s.owner, &s.spender, &s.token, &100, &200, &None);
+    assert_eq!(token.allowance(&s.owner, &s.wrapper.address), 400);
+
+    // Spending decrements both views together.
+    s.wrapper.transfer_from(&other, &s.token, &s.owner, &s.recipient, &50, &None);
+    assert_eq!(token.allowance(&s.owner, &s.wrapper.address), 350);
+    assert_eq!(s.wrapper.allowance(&s.owner, &other, &s.token).amount, 250);
+
+    // Revoking (amount 0) removes that spender's share.
+    s.wrapper.approve(&s.owner, &other, &s.token, &0, &200, &None);
+    assert_eq!(token.allowance(&s.owner, &s.wrapper.address), 100);
+}
+
+#[test]
+fn a_short_lived_approval_does_not_cut_short_a_longer_one() {
+    let s = setup();
+    let other = Address::generate(&s.env);
+    s.wrapper.approve(&s.owner, &s.spender, &s.token, &500, &400, &None);
+    s.wrapper.approve(&s.owner, &other, &s.token, &10, &120, &None);
+    // Past the short approval's expiry, the long one still works end to end.
+    s.env.ledger().set_sequence_number(300);
+    s.wrapper.transfer_from(&s.spender, &s.token, &s.owner, &s.recipient, &100, &None);
+    assert_eq!(TokenClient::new(&s.env, &s.token).balance(&s.recipient), 100);
+    assert_eq!(
+        s.wrapper.try_transfer_from(&other, &s.token, &s.owner, &s.recipient, &1, &None),
+        Err(Ok(WrapperError::AllowanceExpired))
+    );
+}
+
+#[test]
+fn a_spender_cannot_use_another_spenders_share_of_the_token_allowance() {
+    let s = setup();
+    let other = Address::generate(&s.env);
+    s.wrapper.approve(&s.owner, &s.spender, &s.token, &100, &200, &None);
+    s.wrapper.approve(&s.owner, &other, &s.token, &900, &200, &None);
+    // The wrapper's token allowance is 1000, but `spender` was approved for 100.
+    assert_eq!(
+        s.wrapper.try_transfer_from(&s.spender, &s.token, &s.owner, &s.recipient, &101, &None),
+        Err(Ok(WrapperError::InsufficientAllowance))
+    );
+    assert_eq!(TokenClient::new(&s.env, &s.token).balance(&s.recipient), 0);
 }
 
 // ── normalised variants ──────────────────────────────────────────────────────

@@ -7,17 +7,22 @@
 //! Enables the globe-wallet contract to move tokens on behalf
 //! of users who have granted a per-session allowance.
 //!
-//! ## Authorization model (issue #174)
+//! ## Authorization model (SEP-41 delegated spending)
 //! Allowances are scoped to `(owner, spender, token_id)`: approving a
-//! spender for one token grants nothing for any other token. The wrapper is
-//! a **bookkeeping** layer, not a delegated-spending layer — it does not hold
-//! a SAC allowance of its own, so the underlying `token.transfer(from, ..)`
-//! still requires `from`'s authorization. Concretely, for
-//! `globe-wallet::send` the user signs one auth tree covering `send` and the
-//! nested token `transfer`; the wallet contract (the `spender`) is
-//! authorized implicitly as the direct caller. Session-key style delegated
-//! spending (owner does not sign each transfer) is out of scope and is
-//! documented in `contract/docs/design/token-wrapper-auth-model.md`.
+//! spender for one token grants nothing for any other token (issue #174).
+//!
+//! `transfer_from` follows SEP-41: it needs only the **spender's** auth and
+//! spends the allowance; `from` does not sign it. To move funds without
+//! `from`'s signature the wrapper holds a SEP-41 allowance of its own on the
+//! underlying token: `approve` (signed by the owner) also calls
+//! `token.approve(owner, wrapper, total, expiration_ledger)`, where `total`
+//! covers every live per-spender allowance the owner has granted through the
+//! wrapper for that token. `transfer_from` then calls
+//! `token.transfer_from(wrapper, from, to, amount)`, which the wrapper is
+//! authorized for as the direct caller. The wrapper is the only party that
+//! can use its token allowance, and it only does so after checking and
+//! decrementing the per-spender allowance, so a spender can never move more
+//! than it was approved for.
 //!
 //! ## Decimal-aware amounts (issue #277)
 //! SEP-41 tokens may use any number of decimals (SACs use 7, but e.g. USDC
@@ -48,6 +53,10 @@ pub enum WrapperDataKey {
     Allowance(Address, Address),
     /// (owner, spender, token_id) → (amount, expiry_ledger)
     TokenAllowance(Address, Address, Address),
+    /// (owner, token_id) → latest `expiry_ledger` of any allowance the owner
+    /// granted for that token; the wrapper's own token allowance must live
+    /// at least that long.
+    TokenApprovalExpiry(Address, Address),
 }
 
 #[contracttype]
@@ -127,15 +136,7 @@ impl TokenWrapper {
                 return Err(WrapperError::DecimalsMismatch);
             }
         }
-        let key = WrapperDataKey::TokenAllowance(owner.clone(), spender.clone(), token_id.clone());
-        env.storage()
-            .persistent()
-            .set(&key, &Allowance { amount, expiry_ledger });
-        // Allowance carries an explicit `expiry_ledger` contract; storage TTL
-        // must never expire *before* that ledger or the allowance would vanish
-        // early through archival rather than through its own stated semantics.
-        let extend_to = expiry_ledger.saturating_sub(env.ledger().sequence());
-        env.storage().persistent().extend_ttl(&key, extend_to, extend_to);
+        store_allowance(&env, &owner, &spender, &token_id, amount, expiry_ledger);
         env.events().publish(
             (Symbol::new(&env, "approved"),),
             (owner, spender, token_id, amount, expiry_ledger),
@@ -167,12 +168,7 @@ impl TokenWrapper {
         }
         let decimals = read_decimals(&env, &token_id)?;
         let amount = scale_amount(whole_amount, decimals)?;
-        let key = WrapperDataKey::TokenAllowance(owner.clone(), spender.clone(), token_id.clone());
-        env.storage()
-            .persistent()
-            .set(&key, &Allowance { amount, expiry_ledger });
-        let extend_to = expiry_ledger.saturating_sub(env.ledger().sequence());
-        env.storage().persistent().extend_ttl(&key, extend_to, extend_to);
+        store_allowance(&env, &owner, &spender, &token_id, amount, expiry_ledger);
         env.events().publish(
             (Symbol::new(&env, "approved"),),
             (owner, spender, token_id, amount, expiry_ledger),
@@ -218,7 +214,8 @@ impl TokenWrapper {
 
     /// Transfer tokens from `from` to `to` using a previously granted allowance.
     ///
-    /// Decrements the `(from, spender, token_id)` allowance; fails if expired
+    /// SEP-41 semantics: only `spender` authorizes this call; `from`
+    /// authorized the spend earlier, in `approve`. Decrements the `(from, spender, token_id)` allowance; fails if expired
     /// or insufficient. An allowance granted for a different token never
     /// applies (`InsufficientAllowance`, issue #174).
     /// An allowance is usable through and including its `expiry_ledger`.
@@ -266,8 +263,10 @@ impl TokenWrapper {
         env.storage().persistent().set(&key, &new_allowance);
         let extend_to = current.expiry_ledger.saturating_sub(env.ledger().sequence());
         env.storage().persistent().extend_ttl(&key, extend_to, extend_to);
+        // SEP-41: spend the wrapper's own allowance on the token, granted by
+        // `from` in `approve`. `from` does not sign this call.
         let token_client = token::Client::new(&env, &token_id);
-        token_client.transfer(&from, &to, &amount);
+        token_client.transfer_from(&env.current_contract_address(), &from, &to, &amount);
         env.events().publish(
             (Symbol::new(&env, "transferred_from"),),
             (spender, token_id, from, to, amount),
@@ -315,14 +314,66 @@ impl TokenWrapper {
         env.storage().persistent().set(&key, &new_allowance);
         let extend_to = current.expiry_ledger.saturating_sub(env.ledger().sequence());
         env.storage().persistent().extend_ttl(&key, extend_to, extend_to);
+        // SEP-41: spend the wrapper's own allowance on the token, granted by
+        // `from` in `approve`. `from` does not sign this call.
         let token_client = token::Client::new(&env, &token_id);
-        token_client.transfer(&from, &to, &amount);
+        token_client.transfer_from(&env.current_contract_address(), &from, &to, &amount);
         env.events().publish(
             (Symbol::new(&env, "transferred_from"),),
             (spender, token_id, from, to, amount),
         );
         Ok(())
     }
+}
+
+/// Store `(owner, spender, token_id)`'s allowance and keep the wrapper's own
+/// SEP-41 allowance on the token in step with it.
+///
+/// The token allowance is the owner's total across spenders: the previous
+/// amount for this spender is swapped for the new one. Its expiration is the
+/// latest expiry the owner has granted for the token, so approving a
+/// short-lived spender never cuts short a longer-lived one.
+fn store_allowance(
+    env: &Env,
+    owner: &Address,
+    spender: &Address,
+    token_id: &Address,
+    amount: i128,
+    expiry_ledger: u32,
+) {
+    let key = WrapperDataKey::TokenAllowance(owner.clone(), spender.clone(), token_id.clone());
+    let previous: i128 = env
+        .storage()
+        .persistent()
+        .get::<_, Allowance>(&key)
+        .map(|a| a.amount)
+        .unwrap_or(0);
+    env.storage()
+        .persistent()
+        .set(&key, &Allowance { amount, expiry_ledger });
+    // Storage TTL must never expire *before* the allowance's own
+    // `expiry_ledger`, or it would vanish early through archival.
+    let extend_to = expiry_ledger.saturating_sub(env.ledger().sequence());
+    env.storage().persistent().extend_ttl(&key, extend_to, extend_to);
+
+    let expiry_key = WrapperDataKey::TokenApprovalExpiry(owner.clone(), token_id.clone());
+    let seq = env.ledger().sequence();
+    let latest = match env.storage().persistent().get::<_, u32>(&expiry_key) {
+        Some(e) if e > expiry_ledger && e >= seq => e,
+        _ => expiry_ledger,
+    };
+    env.storage().persistent().set(&expiry_key, &latest);
+    let expiry_ttl = latest.saturating_sub(seq);
+    env.storage().persistent().extend_ttl(&expiry_key, expiry_ttl, expiry_ttl);
+
+    let wrapper = env.current_contract_address();
+    let token_client = token::Client::new(env, token_id);
+    let current = token_client.allowance(owner, &wrapper);
+    let total = current
+        .saturating_sub(previous)
+        .max(0)
+        .saturating_add(amount);
+    token_client.approve(owner, &wrapper, &total, &latest);
 }
 
 /// Read a token's `decimals()` and reject values above `MAX_DECIMALS` so

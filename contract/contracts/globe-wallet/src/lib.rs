@@ -2656,11 +2656,10 @@ impl GlobeWallet {
     /// separate asset-code argument to disagree with it (issue #173).
     ///
     /// ## Who signs (auth tree, issue #174)
-    /// `user` signs one authorization tree rooted at `send`; inside it the
-    /// token's own `transfer(user, to, amount)` sub-invocation (made by
-    /// token-wrapper) also requires `user`. This contract authorizes itself
-    /// as the token-wrapper `spender` implicitly (direct caller). See
-    /// `docs/design/token-wrapper-auth-model.md`.
+    /// `user` signs `send`. The funds then move SEP-41 style: this contract
+    /// is the token-wrapper `spender` (authorized implicitly as the direct
+    /// caller), and token-wrapper spends the token allowance `user` granted
+    /// it in `approve`, so no nested `transfer` needs `user`'s signature.
     ///
     /// # Errors
     /// * [`WalletError::ContractPaused`] if a pauser has paused the contract.
@@ -6542,6 +6541,20 @@ mod tests {
             // the test asserts on the resulting DailySpent state instead of
             // relying on this being unreachable, so a silent protocol change
             // that made this callback a no-op would still be caught.
+        }
+
+        /// SEP-41 delegated spend: token-wrapper moves funds with
+        /// `transfer_from(wrapper, from, to, amount)`, so the reentrant callback
+        /// is attempted from here too.
+        pub fn transfer_from(env: Env, _spender: Address, from: Address, to: Address, amount: i128) {
+            Self::transfer(env, from, to, amount);
+        }
+
+        /// token-wrapper's `approve` grants itself an allowance here; nothing to store.
+        pub fn approve(_env: Env, _from: Address, _spender: Address, _amount: i128, _expiration_ledger: u32) {}
+
+        pub fn allowance(_env: Env, _from: Address, _spender: Address) -> i128 {
+            0
         }
     }
 
