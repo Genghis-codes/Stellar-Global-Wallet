@@ -68,7 +68,6 @@ import {
   BuiltTransactionRegistry,
   InMemoryBuiltTransactionStore,
 } from "../../src/services/builtTransactions";
-import { InProcessAccountLock } from "../../src/services/locks/accountLock";
 import { generateAccessToken } from "../../src/utils/jwt";
 import { E2eArtifactRecorder, redactSecrets } from "../e2e/helpers/e2eArtifacts";
 
@@ -425,7 +424,7 @@ describe("Hermetic E2E harness (loopback Horizon/RPC + real Express + @globe-wal
       new InMemoryBuiltTransactionStore(),
       PASSPHRASE
     );
-    const stellar = new StellarService(new InProcessAccountLock(), builtTxs, {
+    const stellar = new StellarService(builtTxs, {
       horizonUrl: fakeNode.horizonUrl,
       networkPassphrase: PASSPHRASE,
     });

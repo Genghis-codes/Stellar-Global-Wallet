@@ -24,7 +24,6 @@
 import http from "node:http";
 import * as StellarSdk from "@stellar/stellar-sdk";
 import request from "supertest";
-import { createClient, type RedisClientType } from "redis";
 
 // Controllable Postgres/idempotency backing store to inject real DB partitions
 // and verify zero unguarded Horizon submissions when idempotency storage fails.
@@ -106,8 +105,6 @@ import { createApp } from "../../src/app";
 import { StellarService } from "../../src/services/stellar";
 import { SorobanService } from "../../src/services/soroban";
 import { GlobeWalletContract } from "../../src/services/contracts/globeWallet";
-import { RedisAccountLock } from "../../src/services/locks/redisAccountLock";
-import { LockUnavailableError } from "../../src/services/stellarErrors";
 import { generateAccessToken } from "../../src/utils/jwt";
 import { LocalTcpFaultProxy, getRefusedPort } from "./localFaultProxy";
 import { assertChaosErrorEnvelope } from "./chaosAssertions";
@@ -332,7 +329,7 @@ describe("Chaos Resilience Suite — Horizon, Soroban RPC, Postgres, Redis (#234
   } = {}) {
     const hUrl = opts.horizonUrl ?? horizonProxy.url;
     const rUrl = opts.rpcUrl ?? rpcProxy.url;
-    const stellar = new StellarService(undefined, null, {
+    const stellar = new StellarService(null, {
       horizonUrl: hUrl,
       networkPassphrase: PASSPHRASE,
     });
@@ -671,29 +668,8 @@ describe("Chaos Resilience Suite — Horizon, Soroban RPC, Postgres, Redis (#234
 
   // ── 4. REDIS CHAOS ───────────────────────────────────────────────────────
   describe("Redis chaos scenarios", () => {
-    it("partition: RedisAccountLock fails closed with LOCK_UNAVAILABLE (503 retryable) and NEVER runs submission callback", async () => {
+    it("partition: health details marks Redis degraded when LOCK_BACKEND=redis", async () => {
       const closedPort = await getRefusedPort();
-      const client = createClient({
-        url: `redis://127.0.0.1:${closedPort}`,
-        disableOfflineQueue: true,
-        socket: { reconnectStrategy: false },
-      }) as RedisClientType;
-      client.on("error", () => undefined);
-
-      const lock = new RedisAccountLock(client, { maxWaitMs: 200, retryDelayMs: 50 });
-      const callback = jest.fn(async () => "submitted");
-
-      await expect(lock.withLock(alice.publicKey(), callback)).rejects.toBeInstanceOf(
-        LockUnavailableError
-      );
-      await expect(lock.withLock(alice.publicKey(), callback)).rejects.toMatchObject({
-        code: "LOCK_UNAVAILABLE",
-        status: 503,
-        retryable: true,
-      });
-      // CRITICAL PASS CRITERION: callback never executed unlocked.
-      expect(callback).not.toHaveBeenCalled();
-
       // Health details marks Redis degraded when LOCK_BACKEND=redis.
       const app = buildChaosApp({
         redisUrl: `redis://127.0.0.1:${closedPort}`,

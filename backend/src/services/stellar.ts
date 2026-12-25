@@ -23,7 +23,6 @@
  */
 import * as StellarSdk from "@stellar/stellar-sdk";
 import { config } from "../config";
-import { AccountLock, InProcessAccountLock } from "./locks/accountLock";
 import { BuildIntent, BuiltTransactionRegistry } from "./builtTransactions";
 import type { SubmissionTracker } from "./submissionTracker";
 import {
@@ -107,7 +106,6 @@ export class StellarService {
   /** Shared Horizon server. Public for the stellar*Ops modules — not a route-facing field. */
   readonly server: StellarSdk.Horizon.Server;
   readonly networkPassphrase: string;
-  readonly accountLock: AccountLock;
   /**
    * #194 — when set, every build is recorded and `submitSigned` refuses
    * envelopes that don't match a recorded build. Production wiring
@@ -119,7 +117,6 @@ export class StellarService {
   tracker: SubmissionTracker | null = null;
 
   constructor(
-    accountLock: AccountLock = new InProcessAccountLock(),
     builtTxs: BuiltTransactionRegistry | null = null,
     options: StellarServiceOptions = {}
   ) {
@@ -130,7 +127,6 @@ export class StellarService {
     });
     this.maxResponseBytes =
       options.maxResponseBytes ?? config.HORIZON_MAX_RESPONSE_BYTES;
-    this.accountLock = accountLock;
     this.builtTxs = builtTxs;
     installUpstreamHttpGuards(
       "horizon",

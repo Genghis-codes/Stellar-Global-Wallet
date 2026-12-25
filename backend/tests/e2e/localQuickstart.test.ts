@@ -36,7 +36,6 @@ import {
   BuiltTransactionRegistry,
   InMemoryBuiltTransactionStore,
 } from "../../src/services/builtTransactions";
-import { InProcessAccountLock } from "../../src/services/locks/accountLock";
 import { E2eArtifactRecorder } from "./helpers/e2eArtifacts";
 
 const localE2eEnabled = process.env.E2E_LOCAL === "1";
@@ -222,7 +221,7 @@ maybeDescribe("Local quickstart E2E: contract + backend + SDK (#232)", () => {
       new InMemoryBuiltTransactionStore(),
       networkPassphrase
     );
-    const stellar = new StellarService(new InProcessAccountLock(), builtTxs, {
+    const stellar = new StellarService(builtTxs, {
       horizonUrl,
       networkPassphrase,
     });

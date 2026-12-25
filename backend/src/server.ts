@@ -7,7 +7,6 @@ import { SubmissionTracker } from "./services/submissionTracker";
 import { initKeys } from "./utils/jwtKeys";
 import { BuiltTransactionRegistry, PgBuiltTransactionStore } from "./services/builtTransactions";
 import { StellarService } from "./services/stellar";
-import { createAccountLock } from "./services/locks/createAccountLock";
 import { startPaymentNotifier } from "./services/paymentNotifier";
 import { startRecoveryNotifier } from "./services/recoveryNotifier";
 import { startPushCleanupWorker } from "./services/pushCleanup";
@@ -60,10 +59,9 @@ async function main() {
     console.warn("[push-sender] VAPID_* not set; Web Push notifications are disabled");
   }
 
-  const { lock, shutdown } = await createAccountLock();
   // #194 — /wallet/submit only relays envelopes built by this API.
   const builtTxs = new BuiltTransactionRegistry(new PgBuiltTransactionStore(pool), config.NETWORK_PASSPHRASE);
-  const stellar = new StellarService(lock, builtTxs);
+  const stellar = new StellarService(builtTxs);
   // Track every relayed envelope for /transactions/status/:hash.
   const txStore = new PgTransactionStore(rawPool);
   const submissionTracker = new SubmissionTracker(txStore, (hash) => stellar.lookupTransactionOutcome(hash));
@@ -128,11 +126,6 @@ async function main() {
         submissionTracker.stop();
       },
       onDrainComplete: async () => {
-        try {
-          await shutdown();
-        } catch (err) {
-          console.error("[shutdown] Error releasing account locks:", err);
-        }
         try {
           await pool.end();
         } catch (err) {

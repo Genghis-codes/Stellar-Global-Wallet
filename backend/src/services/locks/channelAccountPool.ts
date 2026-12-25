@@ -7,14 +7,19 @@
  * treasury pays fees by wrapping the inner transaction in a fee-bump, so
  * channel accounts never need to spend their own XLM on fees.
  *
- * Leasing is in-process by default; pass a RedisChannelLease to share leases
+ * Leasing is in-process by default; pass a ChannelLease to share leases
  * across instances. When every channel is busy the caller gets `null` and
  * falls back to the legacy single-source path (serialised, still correct),
  * as documented next to CHANNEL_POOL_ENABLED in config.ts.
  */
 import * as StellarSdk from "@stellar/stellar-sdk";
 import { randomUUID } from "crypto";
-import type { RedisChannelLease } from "./redisAccountLock";
+
+/** Shared lease backend (e.g. a Redis SET NX PX lease) for multi-instance pools. */
+export interface ChannelLease {
+  tryAcquire(channelId: string, token: string): Promise<number | null>;
+  tryRelease(channelId: string, token: string): Promise<void>;
+}
 
 export interface ChannelAccount {
   publicKey: string;
@@ -27,7 +32,7 @@ export interface ChannelAccountPoolOptions {
   treasurySecret?: string;
   networkPassphrase: string;
   /** Shared lease backend; omitted = in-process leases. */
-  lease?: Pick<RedisChannelLease, "tryAcquire" | "tryRelease">;
+  lease?: ChannelLease;
   /** Fee per operation (stroops) offered by the treasury fee-bump. */
   feeBumpBaseFee?: string;
 }
