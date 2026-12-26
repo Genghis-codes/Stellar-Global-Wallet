@@ -24,7 +24,7 @@ import { SorobanService } from "../../src/services/soroban";
 import { GlobeWalletContract } from "../../src/services/contracts/globeWallet";
 import { initKeys } from "../../src/utils/jwtKeys";
 import { generateAccessToken } from "../../src/utils/jwt";
-import { runMigrations } from "../../src/migrations/runner";
+import { ensureAuditTable } from "../../src/db";
 import { ToxiproxyClient } from "./toxiproxyClient";
 import { assertChaosErrorEnvelope } from "./chaosAssertions";
 
@@ -83,9 +83,9 @@ maybeDescribe("Live Toxiproxy Chaos Suite (Horizon, RPC, Postgres, Redis) (#234)
       connectionTimeoutMillis: 2000,
     });
     pgPool.on("error", () => undefined);
-    // The app reads and writes real tables (idempotency_keys, sessions...),
-    // so apply the managed migrations before any request is made.
-    await runMigrations(pgPool, { direction: "up" });
+    // Same schema bootstrap the server runs at startup (server.ts): managed
+    // migrations plus the idempotency, pending-tx, session and RLS setup.
+    await ensureAuditTable();
 
     redisClient = createClient({
       url: REDIS_PROXY_URL,

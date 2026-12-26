@@ -22,13 +22,13 @@ import * as StellarSdk from "@stellar/stellar-sdk";
 import { config } from "../../src/config";
 import { SorobanService } from "../../src/services/soroban";
 import { GlobeWalletContract } from "../../src/services/contracts/globeWallet";
+import { StellarService, evaluateClaimPredicate } from "../../src/services/stellar";
 import {
   buildCloseAccountTransaction,
-  simulateCloseAccount,
+  dryRunCloseAccount,
   buildClaimClaimableBalanceTransaction,
   buildReclaimClaimableBalanceTransaction,
-  evaluateClaimableBalancePredicate,
-} from "../../src/services/stellar";
+} from "../../src/services/stellarAccountOps";
 
 const e2eEnabled = process.env.E2E_TESTNET === "1";
 const maybeDescribe = e2eEnabled ? describe : describe.skip;
@@ -64,6 +64,14 @@ async function fundTestnetAccount(): Promise<StellarSdk.Keypair> {
 
 // Shared by every describe block below.
 const server = new StellarSdk.Horizon.Server(config.HORIZON_URL);
+const stellar = new StellarService();
+
+/** The API builds unsigned XDR; the wallet signs it locally. */
+function signBuilt(built: { xdr: string; networkPassphrase: string }, signer: StellarSdk.Keypair) {
+  const tx = StellarSdk.TransactionBuilder.fromXDR(built.xdr, built.networkPassphrase);
+  tx.sign(signer);
+  return tx;
+}
 
 maybeDescribe("testnet e2e: build -> sign locally -> submit", () => {
 
@@ -133,12 +141,11 @@ maybeDescribe("testnet e2e: close account flow (#288)", () => {
       sourceAccount.balances.find((b) => b.asset_type === "native")!.balance.replace(".", "")
     );
 
-    const tx = await buildCloseAccountTransaction({
-      sourceAccount,
+    const built = await buildCloseAccountTransaction(stellar, {
+      account: source.publicKey(),
       destination: destination.publicKey(),
-      networkPassphrase: config.NETWORK_PASSPHRASE,
     });
-    tx.sign(source);
+    const tx = signBuilt(built, source);
 
     const result = await server.submitTransaction(tx);
     expect(result.successful).toBe(true);
@@ -155,18 +162,17 @@ maybeDescribe("testnet e2e: close account flow (#288)", () => {
 
   it("dry-runs the close-account sequence with simulation output", async () => {
     const [source, destination] = await Promise.all([fundTestnetAccount(), fundTestnetAccount()]);
-    const sourceAccount = await withRetries(() => server.loadAccount(source.publicKey()));
+    await withRetries(() => server.loadAccount(source.publicKey()));
 
-    const simulation = await simulateCloseAccount({
-      sourceAccount,
+    const dryRun = await dryRunCloseAccount(stellar, {
+      account: source.publicKey(),
       destination: destination.publicKey(),
-      networkPassphrase: config.NETWORK_PASSPHRASE,
     });
 
-    expect(simulation.success).toBe(true);
-    expect(Array.isArray(simulation.operations)).toBe(true);
-    expect(simulation.operations.length).toBeGreaterThan(0);
-    expect(simulation.operations[simulation.operations.length - 1].type).toBe("accountMerge");
+    expect(dryRun.canClose).toBe(true);
+    expect(dryRun.blocking).toEqual([]);
+    expect(dryRun.operations.length).toBeGreaterThan(0);
+    expect(dryRun.operations[dryRun.operations.length - 1].type).toBe("accountMerge");
   });
 });
 
@@ -198,16 +204,15 @@ maybeDescribe("testnet e2e: claimable balances (#289)", () => {
     expect(balances.records.length).toBeGreaterThan(0);
     const balance = balances.records[0];
 
-    const evaluation = evaluateClaimableBalancePredicate(balance, new Date());
-    expect(evaluation.status).toBe("claimable_now");
+    expect(evaluateClaimPredicate(balance, new Date()).claimableNow).toBe(true);
 
-    const claimantAccount = await withRetries(() => server.loadAccount(claimant.publicKey()));
-    const claimTx = await buildClaimClaimableBalanceTransaction({
-      sourceAccount: claimantAccount,
-      balanceId: balance.id,
-      networkPassphrase: config.NETWORK_PASSPHRASE,
-    });
-    claimTx.sign(claimant);
+    const claimTx = signBuilt(
+      await buildClaimClaimableBalanceTransaction(stellar, {
+        account: claimant.publicKey(),
+        balanceId: balance.id,
+      }),
+      claimant
+    );
     const claimResult = await server.submitTransaction(claimTx);
     expect(claimResult.successful).toBe(true);
   });
@@ -229,6 +234,8 @@ maybeDescribe("testnet e2e: claimable balances (#289)", () => {
               claimant.publicKey(),
               StellarSdk.Claimant.predicateNot(StellarSdk.Claimant.predicateUnconditional())
             ),
+            // Reclaiming is a claim by the sponsor, so it must be a claimant.
+            new StellarSdk.Claimant(sponsor.publicKey(), StellarSdk.Claimant.predicateUnconditional()),
           ],
         })
       )
@@ -240,12 +247,13 @@ maybeDescribe("testnet e2e: claimable balances (#289)", () => {
     const balances = await withRetries(() => server.claimableBalances().sponsor(sponsor.publicKey()).call());
     expect(balances.records.length).toBeGreaterThan(0);
 
-    const reclaimTx = await buildReclaimClaimableBalanceTransaction({
-      sourceAccount: sponsorAccount,
-      balanceId: balances.records[0].id,
-      networkPassphrase: config.NETWORK_PASSPHRASE,
-    });
-    reclaimTx.sign(sponsor);
+    const reclaimTx = signBuilt(
+      await buildReclaimClaimableBalanceTransaction(stellar, {
+        account: sponsor.publicKey(),
+        balanceId: balances.records[0].id,
+      }),
+      sponsor
+    );
     const reclaimResult = await server.submitTransaction(reclaimTx);
     expect(reclaimResult.successful).toBe(true);
   });

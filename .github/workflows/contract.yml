@@ -60,7 +60,7 @@ jobs:
 
       - name: Bump soroban-sdk to the latest published version
         run: |
-          cargo update -p soroban-sdk --precise "$(cargo search soroban-sdk --limit 1 | sed -E 's/^soroban-sdk = "([^"]+)".*/\1/')"
+          cargo update -p soroban-sdk --precise "$(cargo search soroban-sdk --limit 1 --color never | head -n 1 | sed -E 's/^soroban-sdk = "([^"]+)".*/\1/')"
 
       - name: Check workspace against next soroban-sdk
         run: cargo check --workspace --all-targets
