@@ -14,6 +14,11 @@ updates:
     groups:
       npm-minor-and-patch:
         update-types: [minor, patch]
+    ignore:
+      # web-push 4 is ESM-only; the backend and its Jest setup load CommonJS.
+      # Move when the backend goes ESM (no security fix is pending on 3.x).
+      - dependency-name: web-push
+        update-types: ["version-update:semver-major"]
 
   - package-ecosystem: cargo
     directory: /contract
