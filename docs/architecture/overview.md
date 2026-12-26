@@ -134,7 +134,7 @@ stateDiagram-v2
 | Horizon | `https://horizon-testnet.stellar.org` |
 | Soroban RPC | `https://soroban-testnet.stellar.org` |
 | Passphrase | `Test SDF Network ; September 2015` |
-| globe-wallet (demo) | `CBGLPMNSM4FWMIZ6FFBSRN7FNVCHCI2SLZNODA27LEOXFPLWNYEAEP3K` |
+| globe-wallet (demo) | `CDCBI5HN3WKD72NRBO26GTGON4KMUA6CAWN5YXSR44YQUQ2J4XL7SIMH` |
 | token-wrapper | Not deployed on testnet |
 | Audit | Not audited |
 

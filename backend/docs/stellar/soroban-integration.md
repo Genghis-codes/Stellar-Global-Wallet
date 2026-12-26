@@ -133,7 +133,7 @@ the error map to match.
 
 Deployed `globe-wallet` to testnet for end-to-end verification:
 
-- Contract ID: `CBGLPMNSM4FWMIZ6FFBSRN7FNVCHCI2SLZNODA27LEOXFPLWNYEAEP3K`
+- Contract ID: `CDCBI5HN3WKD72NRBO26GTGON4KMUA6CAWN5YXSR44YQUQ2J4XL7SIMH`
 - Demo user: `GBLIQBXTAF3O3YINCRDR5O7H47QHHW5GFOYN4HAD6IKOSWD4LWKWWPHP`
   (whitelisted for `XLM`, 10,000,000-stroop daily limit)
 

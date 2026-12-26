@@ -89,7 +89,7 @@ services:
       # backend/.env.example for details. Lets frontend contributors hit
       # GET /api/v1/contract/wallet/:publicKey/assets with zero setup.
       - key: GLOBE_WALLET_CONTRACT_ID
-        value: CBGLPMNSM4FWMIZ6FFBSRN7FNVCHCI2SLZNODA27LEOXFPLWNYEAEP3K
+        value: CDCBI5HN3WKD72NRBO26GTGON4KMUA6CAWN5YXSR44YQUQ2J4XL7SIMH
       # Frontend dev servers / Expo — adjust once real frontend origins exist.
       - key: CORS_ORIGIN
         value: "http://localhost:3000,exp://localhost:8081"
