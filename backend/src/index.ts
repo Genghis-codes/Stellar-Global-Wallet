@@ -4,6 +4,7 @@ import { createApp } from "./app";
 import { ensureAuditTable, pool, rawPool } from "./db";
 import { PgTransactionStore } from "./services/transactionStatus";
 import { SubmissionTracker } from "./services/submissionTracker";
+import { ensureNotificationTables, notificationCenter, PgNotificationStore } from "./services/notifications";
 import { initKeys } from "./utils/jwtKeys";
 import { BuiltTransactionRegistry, PgBuiltTransactionStore } from "./services/builtTransactions";
 import { StellarService } from "./services/stellar";
@@ -56,9 +57,12 @@ async function main() {
   const txStore = new PgTransactionStore(rawPool);
   const submissionTracker = new SubmissionTracker(txStore, (hash) => stellar.lookupTransactionOutcome(hash));
   stellar.setSubmissionTracker(submissionTracker);
+  // In-app notification feed + SSE stream.
+  notificationCenter.setStore(new PgNotificationStore(rawPool));
   const app = createApp(stellar, undefined, undefined, { txStore });
 
   await ensureAuditTable();
+  await ensureNotificationTables(rawPool);
   // #199 — load (or generate on first boot) asymmetric JWT signing keys.
   await initKeys();
 

@@ -19,6 +19,7 @@ import {
   weightOf,
 } from "../services/pendingTxs";
 import { isGAddress, publicKeyMessage } from "../utils/stellarAddress";
+import { NotificationCenter, NotificationKind, notificationCenter } from "../services/notifications";
 
 type SignerSource = Pick<StellarService, "getAccountThresholds"> &
   Partial<Pick<StellarService, "submitCosigned">>;
@@ -40,10 +41,34 @@ type SignerSource = Pick<StellarService, "getAccountThresholds"> &
 export function createPendingTxRouter(
   stellar: SignerSource,
   store: PendingTxStore = new PgPendingTxStore(rawPool),
-  networkPassphrase: string = config.NETWORK_PASSPHRASE
+  networkPassphrase: string = config.NETWORK_PASSPHRASE,
+  notifications: NotificationCenter = notificationCenter
 ): Router {
   const router = Router();
   router.use(jwtAuth);
+
+  /** Tell the account's other signers (fire and forget; never fails the request). */
+  function notifySigners(
+    account: AccountSigners,
+    row: PendingTx,
+    kind: NotificationKind,
+    except: string,
+    title: string,
+    body: string
+  ): void {
+    const recipients = account.signers
+      .filter((s) => s.weight > 0 && s.key.startsWith("G") && s.key !== except)
+      .map((s) => s.key);
+    for (const signer of recipients) {
+      void notifications.notify(signer, {
+        kind,
+        title,
+        body,
+        data: { pendingTxId: row.id, account: row.account, requiredWeight: row.requiredWeight },
+        dedupKey: `${kind}:${row.id}`,
+      });
+    }
+  }
 
   function inAccountScope<T>(
     account: string,
@@ -112,6 +137,13 @@ export function createPendingTxRouter(
           status: weightOf(signers, account) >= required ? "ready" : "pending",
         })
       );
+      if (row.status === "pending") {
+        notifySigners(account, row, "multisig_signature_requested", sub, "Signature requested",
+          `A transaction for ${row.account.slice(0, 6)}… needs your signature.`);
+      } else {
+        notifySigners(account, row, "multisig_ready", "", "Ready to submit",
+          `A transaction for ${row.account.slice(0, 6)}… has all its signatures.`);
+      }
       res.status(201).json(view(row, account));
     } catch (err) {
       next(err);
@@ -171,6 +203,10 @@ export function createPendingTxRouter(
             status: weightOf(signers, account) >= row.requiredWeight ? "ready" : "pending",
           })
         );
+        if (updated.status === "ready" && row.status !== "ready") {
+          notifySigners(account, updated, "multisig_ready", "", "Ready to submit",
+            `A transaction for ${row.account.slice(0, 6)}… has all its signatures.`);
+        }
         res.json(view(updated, account));
       } catch (err) {
         next(err);
@@ -210,6 +246,8 @@ export function createPendingTxRouter(
       const updated = await inAccountScope(row.account, (scoped) =>
         scoped.update(row.id, { xdr: row.xdr, collectedSigners: signers, status: "submitted" })
       );
+      notifySigners(account, updated, "multisig_submitted", req.user!.sub, "Transaction submitted",
+        `A co-signed transaction for ${row.account.slice(0, 6)}… was submitted.`);
       res.status("status" in result ? 202 : 200).json({ ...view(updated, account), submission: result });
     } catch (err) {
       next(err);

@@ -34,6 +34,7 @@ import { getDevicesForAccounts } from "./deviceRegistry";
 import { sendPushToAll } from "./pushSender";
 import { tNotification } from "./i18nHelper";
 import { sendClaimableBalanceEmail } from "./emailNotifier";
+import { notificationCenter } from "./notifications";
 
 const DEDUP_KEY_PREFIX = `orbit-wal:${config.STELLAR_NETWORK}:notif-dedup:payment:`;
 const DEDUP_TTL_SECONDS = 48 * 60 * 60; // 48 h
@@ -180,7 +181,12 @@ interface WatchedAccounts {
 async function loadWatchedAccounts(): Promise<WatchedAccounts> {
   const { rows } = await withServiceRole(
     (tx) =>
-      tx.query<{ account: string }>(`SELECT DISTINCT account FROM devices`),
+      // Accounts with a push device, plus accounts using the in-app feed.
+      tx.query<{ account: string }>(
+        `SELECT account FROM devices
+         UNION
+         SELECT account FROM notification_subscribers`
+      ),
     { jobName: "paymentNotifier.loadWatchedAccounts" }
   );
   const set = new Set(rows.map((r) => r.account));
@@ -564,6 +570,7 @@ async function runStream(): Promise<void> {
 interface HorizonPaymentRecord {
   id: string;
   type: string;
+  from?: string;
   to?: string;
   amount?: string;
   asset_type?: string;
@@ -596,16 +603,24 @@ async function handlePayment(
     return;
   }
 
+  const assetLabel =
+    payment.asset_type === "native"
+      ? "XLM"
+      : (payment.asset_code ?? "asset");
+
+  await notificationCenter.notify(account, {
+    kind: "payment_received",
+    title: tNotification("payment.received.title", "en"),
+    body: tNotification("payment.received.body", "en", { amount: String(amount), asset: assetLabel }),
+    data: { operationId: payment.id, amount: payment.amount, asset: assetLabel, from: payment.from ?? null },
+    dedupKey: `payment:${payment.id}`,
+  });
+
   const devices = await withServiceRole(
     (tx) => getDevicesForAccounts([account], tx),
     { jobName: "paymentNotifier.handlePayment" }
   );
   if (devices.length === 0) return;
-
-  const assetLabel =
-    payment.asset_type === "native"
-      ? "XLM"
-      : (payment.asset_code ?? "asset");
 
   // Use the first device's locale as a best-effort locale for the message.
   // All devices for an account share the same owner so the first locale is

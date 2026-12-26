@@ -4,6 +4,8 @@ import { Account, Asset, Keypair, Networks, Operation, TransactionBuilder } from
 import { createPendingTxRouter } from "../../src/routes/pendingTx";
 import { errorHandler } from "../../src/middleware/errorHandler";
 import type { PendingTx, PendingTxStore } from "../../src/services/pendingTxs";
+import { NotificationCenter } from "../../src/services/notifications";
+import { MemoryNotificationStore } from "../helpers/memoryNotificationStore";
 
 jest.mock("../../src/middleware/jwtAuth", () => ({
   jwtAuth: (req: any, _res: any, next: any) => {
@@ -226,5 +228,41 @@ describe("pending multisig transactions (#74)", () => {
         .set("x-test-sub", outsider.publicKey())
         .expect(403);
     });
+  });
+
+  it("notifies the other signers when a signature is requested and when it is ready", async () => {
+    const store = new MemoryStore();
+    const notes = new MemoryNotificationStore();
+    const center = new NotificationCenter(notes);
+    const app = express();
+    app.use(express.json());
+    app.use(
+      "/api/v1/pending-txs",
+      createPendingTxRouter({ getAccountThresholds: async () => thresholds } as any, store, passphrase, center)
+    );
+    app.use(errorHandler);
+
+    const tx = unsignedPayment();
+    tx.sign(owner);
+    const created = await request(app)
+      .post("/api/v1/pending-txs")
+      .set("x-test-sub", owner.publicKey())
+      .send({ xdr: tx.toXDR() })
+      .expect(201);
+    await new Promise((r) => setImmediate(r));
+    expect(notes.rows.map((n) => [n.account, n.kind])).toEqual([
+      [cosigner.publicKey(), "multisig_signature_requested"],
+    ]);
+
+    const copy = TransactionBuilder.fromXDR(created.body.xdr, passphrase) as any;
+    copy.sign(cosigner);
+    await request(app)
+      .post(`/api/v1/pending-txs/${created.body.id}/signatures`)
+      .set("x-test-sub", cosigner.publicKey())
+      .send({ xdr: copy.toXDR() })
+      .expect(200);
+    await new Promise((r) => setImmediate(r));
+    const ready = notes.rows.filter((n) => n.kind === "multisig_ready").map((n) => n.account).sort();
+    expect(ready).toEqual([owner.publicKey(), cosigner.publicKey()].sort());
   });
 });

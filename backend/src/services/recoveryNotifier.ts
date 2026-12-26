@@ -49,6 +49,7 @@ import { withServiceRole } from "../db";
 import { getDevicesForAccounts } from "./deviceRegistry";
 import { sendPushToAll } from "./pushSender";
 import { tNotification } from "./i18nHelper";
+import { notificationCenter } from "./notifications";
 import { isAssetUntrackedTopic, notifyAssetUntracked } from "./assetMigrationNotifier";
 import { bustContractCache } from "./sorobanCache";
 
@@ -341,6 +342,15 @@ async function processEvent(event: SorobanEvent): Promise<void> {
 
   if (!isRecoveryInitiated && !isRecoveryApproved && !isGuardianEvent) return;
 
+  const kind = `${topic0}_${topic1}` as "recovery_initiated" | "recovery_approved" | "guardian_added" | "guardian_removed";
+  await notificationCenter.notify(ownerAddress, {
+    kind,
+    title: tNotification(`${topic0}.${topic1}.title` as const, "en"),
+    body: tNotification(`${topic0}.${topic1}.body` as const, "en"),
+    data: { eventId: event.id, contractId: event.contractId, topic0, topic1 },
+    dedupKey: `event:${event.id}`,
+  });
+
   // Owner notification — ALWAYS sent, cannot be disabled (#89 requirement).
   const ownerDevices = await withServiceRole(
     (tx) => getDevicesForAccounts([ownerAddress], tx),
@@ -405,6 +415,18 @@ async function notifyGuardians(event: SorobanEvent, ownerAddress: string): Promi
   // Exclude the owner from the guardian list (should not happen but be safe).
   const otherGuardians = guardianAddresses.filter((g) => g !== ownerAddress);
   if (otherGuardians.length === 0) return;
+
+  await Promise.all(
+    otherGuardians.map((guardian) =>
+      notificationCenter.notify(guardian, {
+        kind: "guardian_approval_needed",
+        title: tNotification("guardian.approval_needed.title", "en"),
+        body: tNotification("guardian.approval_needed.body", "en"),
+        data: { eventId: event.id, contractId: event.contractId, ownerAddress },
+        dedupKey: `guardian-approval:${event.id}`,
+      })
+    )
+  );
 
   const devices = await withServiceRole(
     (tx) => getDevicesForAccounts(otherGuardians, tx),
