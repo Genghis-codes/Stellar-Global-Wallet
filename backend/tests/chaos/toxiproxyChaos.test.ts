@@ -24,7 +24,7 @@ import { SorobanService } from "../../src/services/soroban";
 import { GlobeWalletContract } from "../../src/services/contracts/globeWallet";
 import { initKeys } from "../../src/utils/jwtKeys";
 import { generateAccessToken } from "../../src/utils/jwt";
-import { ensureAuditTable } from "../../src/db";
+import { ensureAuditTable, rawPool } from "../../src/db";
 import { ToxiproxyClient } from "./toxiproxyClient";
 import { assertChaosErrorEnvelope } from "./chaosAssertions";
 
@@ -127,9 +127,17 @@ maybeDescribe("Live Toxiproxy Chaos Suite (Horizon, RPC, Postgres, Redis) (#234)
   });
 
   afterAll(async () => {
-    await toxiproxy.resetAll().catch(() => undefined);
-    await redisClient?.quit().catch(() => undefined);
-    await pgPool?.end().catch(() => undefined);
+    // Cleanup must never hang the suite: after the Redis partition test the
+    // client may still be reconnecting, and quit() waits on that forever.
+    const bounded = (work: Promise<unknown> | undefined) =>
+      Promise.race([
+        Promise.resolve(work).catch(() => undefined),
+        new Promise((resolve) => setTimeout(resolve, 5_000).unref()),
+      ]);
+    await bounded(toxiproxy.resetAll());
+    await bounded(redisClient?.disconnect());
+    await bounded(pgPool?.end());
+    await bounded(rawPool.end());
   });
 
   it("Horizon partition & TCP reset return 502 HORIZON_UNAVAILABLE and recover cleanly", async () => {
