@@ -82,7 +82,7 @@ jobs:
           mkdir -p backend/artifacts/chaos
           set +e
           npm run test:chaos --workspace backend -- --verbose --json \
-            --outputFile=backend/artifacts/chaos/chaos-results.json 2>&1 \
+            --outputFile="$GITHUB_WORKSPACE/backend/artifacts/chaos/chaos-results.json" 2>&1 \
             | tee backend/artifacts/chaos/chaos-run.log
           status=${PIPESTATUS[0]}
           echo "exit_code=$status" >> "$GITHUB_OUTPUT"

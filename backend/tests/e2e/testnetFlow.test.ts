@@ -16,6 +16,8 @@
  * close delays); `withRetries` below retries the funding step, and Jest's
  * per-file timeout is raised to 120s in jest.e2e.config.js.
  */
+import { readFileSync } from "node:fs";
+import path from "node:path";
 import * as StellarSdk from "@stellar/stellar-sdk";
 import { config } from "../../src/config";
 import { SorobanService } from "../../src/services/soroban";
@@ -32,11 +34,6 @@ const e2eEnabled = process.env.E2E_TESTNET === "1";
 const maybeDescribe = e2eEnabled ? describe : describe.skip;
 
 const FRIENDBOT_URL = process.env.E2E_FRIENDBOT_URL ?? "https://friendbot.stellar.org";
-// Real demo user provisioned on the live contract referenced in
-// .env.example / tests/env.setup.ts (XLM whitelisted, 10,000,000-stroop
-// daily limit) — public key only, no secret needed for a read call.
-const DEMO_USER_PUBLIC_KEY =
-  process.env.E2E_DEMO_USER_PUBLIC_KEY ?? "GBLIQBXTAF3O3YINCRDR5O7H47QHHW5GFOYN4HAD6IKOSWD4LWKWWPHP";
 
 async function withRetries<T>(fn: () => Promise<T>, attempts = 3, delayMs = 1500): Promise<T> {
   let lastError: unknown;
@@ -65,8 +62,10 @@ async function fundTestnetAccount(): Promise<StellarSdk.Keypair> {
   return keypair;
 }
 
+// Shared by every describe block below.
+const server = new StellarSdk.Horizon.Server(config.HORIZON_URL);
+
 maybeDescribe("testnet e2e: build -> sign locally -> submit", () => {
-  const server = new StellarSdk.Horizon.Server(config.HORIZON_URL);
 
   it("builds, signs and submits a plain payment", async () => {
     const [source, destination] = await Promise.all([fundTestnetAccount(), fundTestnetAccount()]);
@@ -252,36 +251,41 @@ maybeDescribe("testnet e2e: claimable balances (#289)", () => {
   });
 });
 
+// The live contract is the one in contract/deployments/testnet.json, not the
+// fixture ID tests/env.setup.ts defaults GLOBE_WALLET_CONTRACT_ID to.
+const DEPLOYED_CONTRACT_ID: string = JSON.parse(
+  readFileSync(path.resolve(__dirname, "../../../contract/deployments/testnet.json"), "utf8")
+).contracts.globeWallet;
+
 maybeDescribe("testnet e2e: globe-wallet contract", () => {
-  it("reads the demo user's whitelisted assets from the live contract", async () => {
-    if (!config.GLOBE_WALLET_CONTRACT_ID) {
-      throw new Error("GLOBE_WALLET_CONTRACT_ID must be set to run this test");
-    }
-    const contract = new GlobeWalletContract(new SorobanService());
+  // Non-custodial flow end to end: the backend builds unsigned XDR, the
+  // user signs locally, the backend submits the signed envelope, and the
+  // contract state is read back.
+  it("lets a fresh account whitelist XLM and reads it back", async () => {
+    const soroban = new SorobanService();
+    const contract = new GlobeWalletContract(soroban, DEPLOYED_CONTRACT_ID);
+    const user = await fundTestnetAccount();
 
-    const assets = await withRetries(() => contract.getAssets(DEMO_USER_PUBLIC_KEY));
+    expect(await withRetries(() => contract.getAssets(user.publicKey()))).toEqual([]);
 
-    expect(Array.isArray(assets)).toBe(true);
-    expect(assets.length).toBeGreaterThan(0);
+    const unsignedXdr = await withRetries(() =>
+      contract.buildAddAssetTx({ user: user.publicKey(), asset: { code: "XLM", issuer: null } })
+    );
+    const tx = StellarSdk.TransactionBuilder.fromXDR(unsignedXdr, config.SOROBAN_NETWORK_PASSPHRASE);
+    tx.sign(user);
+    const submitted = await soroban.submitSigned({ signedXdr: tx.toXDR() });
+    expect(submitted.hash).toBeTruthy();
+
+    // A pending submit lands within a few ledgers; poll the read side.
+    const assets = await withRetries(
+      async () => {
+        const current = await contract.getAssets(user.publicKey());
+        if (!current.some((asset) => asset.code === "XLM")) throw new Error("XLM not whitelisted yet");
+        return current;
+      },
+      8,
+      2500
+    );
     expect(assets.some((asset) => asset.code === "XLM")).toBe(true);
-  });
-
-  // record_spend requires the caller to already be whitelisted for the
-  // asset on-chain (set up out-of-band for the demo user only; there is no
-  // self-service "add me" contract call, and committing the demo user's
-  // secret key to run this test would defeat the point of #105's "never
-  // log/commit secret seeds" guidance). A freshly Friendbot-funded account
-  // has no such whitelist entry, so the contract's own auth/validation
-  // path rejecting it is itself real, worthwhile e2e coverage.
-  it("rejects record_spend for an account with no whitelisted asset", async () => {
-    if (!config.GLOBE_WALLET_CONTRACT_ID) {
-      throw new Error("GLOBE_WALLET_CONTRACT_ID must be set to run this test");
-    }
-    const contract = new GlobeWalletContract(new SorobanService());
-    const freshUser = await fundTestnetAccount();
-
-    await expect(
-      contract.recordSpend({ userSecretKey: freshUser.secret(), assetCode: "XLM", amount: "1" })
-    ).rejects.toBeTruthy();
   });
 });
