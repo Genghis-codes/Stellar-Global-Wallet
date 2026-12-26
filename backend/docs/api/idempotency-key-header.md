@@ -10,8 +10,6 @@ accepts the idempotency key either as the standard `Idempotency-Key` header
 or as the `idempotencyKey` body field. Both are optional strings of 1 to 255
 characters.
 
-The deprecated server-signing routes in `src/routes/wallet.ts` (for example
-`POST /api/v1/wallet/send`) still read the key from the body only.
 
 ## Request contract
 

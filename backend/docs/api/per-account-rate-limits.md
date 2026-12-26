@@ -32,7 +32,7 @@ For the existing IP-based limiter and client backoff guidance see
 |-----------------|---------------|-------|--------|
 | **Reads** | `GET /balances`, `GET /history`, `GET /assets` | 300 req | 15 min |
 | **Builds** | `POST /wallet/send/build`, `POST /wallet/soroban/record_spend/build` | 60 req | 15 min |
-| **Submits** | `POST /wallet/submit`, `POST /wallet/send` | 20 req | 15 min |
+| **Submits** | `POST /wallet/submit` | 20 req | 15 min |
 
 Values are tunable via environment variables - see
 [`docs/operations/environments.md`](../operations/environments.md).

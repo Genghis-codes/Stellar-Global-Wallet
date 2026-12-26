@@ -1,32 +1,24 @@
-import { migrations } from "../migrations/runner";
+import { readFileSync } from "fs";
+import { discoverMigrations } from "../migrations/runner";
 
-describe("Database Migrations & Evolution (#219)", () => {
-  it("defines reversible migrations with up and down handlers", () => {
-    expect(migrations.length).toBeGreaterThanOrEqual(3);
-    for (const m of migrations) {
-      expect(typeof m.name).toBe("string");
-      expect(typeof m.up).toBe("function");
-      expect(typeof m.down).toBe("function");
-    }
+describe("SQL migrations (#219)", () => {
+  const migrations = discoverMigrations();
+
+  it("ships at least the contacts migration, in id order", () => {
+    expect(migrations.map((m) => `${m.id}_${m.name}`)).toContain("001_contacts");
+    const ids = migrations.map((m) => m.id);
+    expect([...ids].sort()).toEqual(ids);
+    expect(new Set(ids).size).toBe(ids.length);
   });
 
-  it("includes hot index definitions in migrations", async () => {
-    const executedSql: string[] = [];
-    const mockClient = {
-      query: async (sql: string) => {
-        executedSql.push(sql);
-        return { rows: [] };
-      },
-    };
-
-    const indexMigration = migrations.find((m) => m.name === "002_hot_indexes");
-    expect(indexMigration).toBeDefined();
-
-    // @ts-expect-error mock client
-    await indexMigration!.up(mockClient);
-
-    const fullSql = executedSql.join(" ");
-    expect(fullSql).toContain("pending_txs_account_status_idx");
-    expect(fullSql).toContain("idempotency_keys_created_at_idx");
+  it("makes every migration reversible and idempotent", () => {
+    for (const m of migrations) {
+      expect(m.downPath).not.toBeNull();
+      const up = readFileSync(m.upPath, "utf8");
+      const down = readFileSync(m.downPath!, "utf8");
+      // CI applies, re-applies, rolls back and re-applies every migration.
+      expect(up).toMatch(/IF NOT EXISTS/i);
+      expect(down).toMatch(/IF EXISTS/i);
+    }
   });
 });

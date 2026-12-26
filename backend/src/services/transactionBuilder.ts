@@ -12,6 +12,7 @@
 import * as StellarSdk from "@stellar/stellar-sdk";
 import { BUILD_TIMEOUT_SECONDS } from "./transactionEnvelope";
 import { config } from "../config";
+import { AppError } from "../errors/appError";
 import { fromStroops, toStroops } from "../utils/stroops";
 import { isGAddress } from "../utils/stellarAddress";
 import type { TransactionSummary } from "@stellar-global-wallet/types";
@@ -250,6 +251,10 @@ export function buildTransaction(
   memo?: string,
   timeoutSeconds: number = BUILD_TIMEOUT_SECONDS
 ): StellarSdk.Transaction {
+  // The network rejects an empty envelope (txMISSING_OPERATION); never build one.
+  if (operations.length === 0) {
+    throw new AppError("A transaction needs at least one operation", { code: "VALIDATION_ERROR", status: 400 });
+  }
   const builder = new StellarSdk.TransactionBuilder(sourceAccount, {
     fee: StellarSdk.BASE_FEE,
     networkPassphrase: config.NETWORK_PASSPHRASE,

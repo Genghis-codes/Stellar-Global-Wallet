@@ -72,8 +72,9 @@ stateDiagram-v2
 
 ## Send blocked by a limit
 
-The send flow calls `POST /api/v1/contract/wallet/spend` before submitting the
-payment. Errors arrive in the standard error shape.
+The send flow builds `record_spend` with `POST /api/v1/contract/wallet/spend/build`,
+has the user sign it, and submits it with `POST /api/v1/contract/wallet/submit`
+before the payment; the simulation in the build step fails early on a limit. Errors arrive in the standard error shape.
 
 | API response | Contract error | UI state and copy |
 |---|---|---|
@@ -105,7 +106,7 @@ still used" so the remaining amount does not surprise the user.
 
 ## API dependencies
 
-- `POST /api/v1/contract/wallet/spend` — the limit check before a send.
+- `POST /api/v1/contract/wallet/spend/build` + `POST /api/v1/contract/wallet/submit` — the limit check before a send.
 - `GET /api/v1/contract/wallet/{publicKey}/spend-allowance[/{assetCode}]` —
   limit, spent, remaining and window bounds (issue #50).
 

@@ -7,6 +7,7 @@ import {
 } from "@stellar/stellar-sdk";
 import { Queryable, TransactionalPool, withAccountContext, withServiceRole } from "../db";
 import { AppError } from "../errors/appError";
+import { assertEnvelopeNetworkMatches } from "./transactionEnvelope";
 
 /**
  * #74 — pending multisig transactions. One co-signer posts a transaction
@@ -54,6 +55,9 @@ export function parseClassicTransaction(xdr: string, networkPassphrase: string):
       status: 400,
     });
   }
+  // #223 — a source signature made for another network is refused here, so
+  // submit-multisig and every pending-tx route reject it as WRONG_NETWORK.
+  assertEnvelopeNetworkMatches(tx);
   return tx;
 }
 

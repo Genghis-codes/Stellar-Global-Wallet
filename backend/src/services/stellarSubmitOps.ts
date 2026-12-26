@@ -1,5 +1,5 @@
 /**
- * Submission operations for StellarService: the tx_bad_seq retry loop,
+ * Submission operations for StellarService:
  * client-signed envelope relay with status tracking, fee-bump builds, and
  * Horizon error translation. Functions take the service as their first
  * argument so the public API stays on StellarService.
@@ -26,7 +26,6 @@ import {
 import {
   describeEnvelope,
   hasResponseStatus,
-  isTxBadSeq,
   resultCodesOf,
   translateSubmissionError,
 } from "./stellarErrorMapping";
@@ -34,83 +33,13 @@ import { MAX_FEE_BUMP_STROOPS_PER_OP } from "./stellarBalances";
 import { currentBaseFee } from "./stellarAccountReads";
 import type { StellarService } from "./stellar";
 
-const MAX_SEQ_RETRIES = 3;
-
-/** How many ms to pause between retries (exponential back-off seed). */
-const RETRY_BASE_DELAY_MS = 200;
-
 /** Path payment result codes that mean "the quote no longer holds" rather than a deterministic failure. */
 const PATH_EXPIRED_OPERATION_CODES = ["op_too_few_offers", "op_under_dest_min", "op_over_source_max"];
 
 // ---------------------------------------------------------------------------
-//  Issue #9 – Automatic resubmission after tx_bad_seq
-// ---------------------------------------------------------------------------
-// When Horizon rejects a submission with tx_bad_seq the source account's
-// sequence number moved between read and submission.  Rather than surfacing
-// a raw error we re-fetch the account, rebuild the transaction from the
-// fresh sequence number and try again – bounded to MAX_SEQ_RETRIES attempts
-// with exponential back-off.  Any *other* Horizon result code (e.g.
-// op_underfunded) is never retried because it indicates a deterministic
-// failure that a fresh sequence number cannot fix.
-// ---------------------------------------------------------------------------
-
-export async function submitWithSeqRetry(
-  svc: StellarService,
-  sourcePublicKey: string,
-  sourceKeypair: StellarSdk.Keypair,
-  methodName: string,
-  buildTransactionBuilder: (
-    account: ConstructorParameters<typeof StellarSdk.TransactionBuilder>[0]
-  ) => StellarSdk.TransactionBuilder
-) {
-  return svc.accountLock.withLock(sourcePublicKey, async () => {
-    let lastAttemptError: unknown;
-    for (let attempt = 0; attempt <= MAX_SEQ_RETRIES; attempt++) {
-      if (attempt > 0) {
-        const delay = RETRY_BASE_DELAY_MS * Math.pow(2, attempt - 1);
-        const prefix = methodName === "sendPayment" ? "" : `${methodName} `;
-        const suffix = methodName === "sendPayment" ? " before resubmit" : "";
-        console.log(
-          `[stellar] ${prefix}tx_bad_seq retry ${attempt}/${MAX_SEQ_RETRIES} ` +
-            `for ${sourcePublicKey} — waiting ${delay}ms${suffix}`
-        );
-        await new Promise((r) => setTimeout(r, delay));
-      }
-
-      const sourceAccount = await svc.getAccount(sourcePublicKey);
-      const builder = buildTransactionBuilder(sourceAccount);
-      const tx = builder.build();
-      tx.sign(sourceKeypair);
-
-      try {
-        const result = validateHorizonSubmitResponse(
-          await svc.server.submitTransaction(tx),
-          svc.maxResponseBytes
-        );
-        if (attempt > 0) {
-          const prefix = methodName === "sendPayment" ? "" : `${methodName} `;
-          console.log(
-            `[stellar] ${prefix}tx_bad_seq retry ${attempt}/${MAX_SEQ_RETRIES} ` +
-              `succeeded for ${sourcePublicKey}`
-          );
-        }
-        return result;
-      } catch (err) {
-        if (isTxBadSeq(err) && attempt < MAX_SEQ_RETRIES) {
-          lastAttemptError = err;
-          continue;
-        }
-        throw translateSubmissionError(err, sourcePublicKey);
-      }
-    }
-    throw translateSubmissionError(lastAttemptError, sourcePublicKey);
-  });
-}
-
-// ---------------------------------------------------------------------------
 //  Issue #2 – Submit a client-signed envelope
 // ---------------------------------------------------------------------------
-// The client signed a specific sequence number, so unlike `sendPayment` this
+// The client signed a specific sequence number, so the API
 // never re-signs or retries with a fresh sequence: a failure is reported and
 // the client rebuilds. Plain and fee-bump envelopes are both accepted.
 // ---------------------------------------------------------------------------

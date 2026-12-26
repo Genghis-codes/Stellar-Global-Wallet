@@ -47,7 +47,7 @@ jobs:
       - name: Set up Node.js
         uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
         with:
-          node-version: 22
+          node-version-file: .nvmrc
           cache: npm
 
       - name: Install Rust toolchain (wasm32v1-none)
@@ -59,7 +59,6 @@ jobs:
         uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
         with:
           path: |
-            ~/.cargo/bin/stellar
             ~/.cargo/registry/index/
             ~/.cargo/registry/cache/
             ~/.cargo/git/db/
@@ -68,17 +67,8 @@ jobs:
           restore-keys: |
             ${{ runner.os }}-cargo-e2e-
 
-      - name: Install system libraries for stellar-cli
-        run: sudo apt-get update && sudo apt-get install -y libdbus-1-dev libudev-dev pkg-config
-
-      - name: Install Stellar CLI (if not cached)
-        # soroban-sdk 29 needs stellar-cli >= 30; reinstall when the cached
-        # binary is an older version.
-        run: |
-          if ! stellar --version 2>/dev/null | grep -q '^stellar 30\.1\.0'; then
-            cargo install --locked stellar-cli --version 30.1.0
-          fi
-          stellar --version
+      - name: Install stellar-cli
+        uses: ./.github/actions/setup-stellar-cli
 
       - name: Start local Stellar quickstart, Postgres, and Redis
         run: |
@@ -96,6 +86,9 @@ jobs:
             sleep 2
           done
           echo "Postgres/Redis failed to become ready." >&2
+          docker compose ps -a || true
+          docker compose exec -T postgres pg_isready -U user -d globewallet || true
+          docker compose exec -T redis redis-cli ping || true
           exit 1
 
       - name: Deploy contracts via deploy-local.sh
@@ -105,6 +98,11 @@ jobs:
           chmod +x contract/scripts/deploy-local.sh
           ./contract/scripts/deploy-local.sh
           cat contract/deployments/local.json
+          # The E2E suite acts as the contract admin, which the constructor
+          # bound to the throwaway local deployer key.
+          ADMIN_SECRET="$(stellar keys secret local-deployer)"
+          echo "::add-mask::$ADMIN_SECRET"
+          echo "E2E_LOCAL_ADMIN_SECRET=$ADMIN_SECRET" >> "$GITHUB_ENV"
 
       - name: Install npm workspace dependencies
         run: npm ci

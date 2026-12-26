@@ -58,4 +58,10 @@ export const GENERATED_WALLET_ERRORS: readonly GeneratedWalletError[] = [
   { code: 1048, name: "NoPendingGuardianChange", apiCode: "NO_PENDING_GUARDIAN_CHANGE" },
   { code: 1049, name: "GuardianChangeNotReady", apiCode: "GUARDIAN_CHANGE_NOT_READY" },
   { code: 1050, name: "RecoveryCancelNotAllowed", apiCode: "RECOVERY_CANCEL_NOT_ALLOWED" },
+  { code: 1051, name: "NoPendingRoleGrant", apiCode: "NO_PENDING_ROLE_GRANT" },
+  { code: 1052, name: "RoleGrantNotReady", apiCode: "ROLE_GRANT_NOT_READY" },
+  { code: 1053, name: "RoleGrantAlreadyPending", apiCode: "ROLE_GRANT_ALREADY_PENDING" },
+  { code: 1054, name: "BatchEmpty", apiCode: "BATCH_EMPTY" },
+  { code: 1055, name: "BatchTooLarge", apiCode: "BATCH_TOO_LARGE" },
+  { code: 1056, name: "InvalidBatchSize", apiCode: "INVALID_BATCH_SIZE" },
 ];

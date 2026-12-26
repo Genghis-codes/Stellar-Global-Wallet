@@ -1,4 +1,26 @@
 import type { Express } from "express";
+// eslint-disable-next-line @typescript-eslint/no-require-imports
+const Router = require("router") as { prototype: { use: (...args: unknown[]) => unknown; stack: unknown[] } };
+
+/**
+ * Express 5 (router@2) layers no longer keep their mount path or a
+ * readable regexp, so record it when `use()` adds the layer. Must run
+ * before the app is built; idempotent.
+ */
+const MOUNT_PATHS = new WeakMap<object, string>();
+let recorderInstalled = false;
+export function installMountPathRecorder(): void {
+  if (recorderInstalled) return;
+  recorderInstalled = true;
+  const original = Router.prototype.use;
+  Router.prototype.use = function patchedUse(this: { stack: object[] }, ...args: unknown[]) {
+    const before = this.stack.length;
+    const result = original.apply(this, args);
+    const path = typeof args[0] === "string" ? args[0] : "";
+    for (const layer of this.stack.slice(before)) MOUNT_PATHS.set(layer, path);
+    return result;
+  };
+}
 
 export type HttpMethod = "GET" | "POST" | "PUT" | "PATCH" | "DELETE";
 
@@ -34,6 +56,8 @@ interface ExpressLayer {
  * regexp (e.g. `/^\/api\/v1\/wallet\/?(?=\/|$)/i` -> `"/api/v1/wallet"`).
  */
 function extractMountPath(layer: ExpressLayer): string {
+  const recorded = MOUNT_PATHS.get(layer);
+  if (recorded !== undefined) return recorded === "/" ? "" : recorded;
   if (!layer.regexp || layer.regexp.fast_slash) return "";
   let src = layer.regexp.source;
   // Strip standard Express mount prefix / suffix anchors.
@@ -89,7 +113,8 @@ function walkStack(stack: ExpressLayer[], prefix: string, out: EnumeratedRoute[]
  * `(method, path)` route sorted deterministically by path then method (#233).
  */
 export function enumerateAppRoutes(app: Express): EnumeratedRoute[] {
-  const router = (app as unknown as { _router?: { stack?: ExpressLayer[] } })._router;
+  const holder = app as unknown as { router?: { stack?: ExpressLayer[] }; _router?: { stack?: ExpressLayer[] } };
+  const router = holder.router ?? holder._router;
   if (!router || !Array.isArray(router.stack)) {
     return [];
   }

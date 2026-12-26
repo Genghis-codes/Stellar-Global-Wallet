@@ -2,205 +2,16 @@ import { z } from "zod";
 import { readFileSync } from "node:fs";
 import { join } from "node:path";
 
-// #283 — Secrets management and rotation.
-//
-// Secrets (JWT keys, sponsor keys, SMTP credentials) used to be plain env
-// vars baked into the Render service definition, so rotating any of them
-// required a redeploy and a leak exposed everything at once. This module
-// introduces a small provider abstraction so the same config surface can be
-// sourced from env vars (default, dev/test), HashiCorp Vault, or AWS Secrets
-// Manager, and exposes a hot-reload hook so rotated values are picked up
-// without a redeploy.
-//
-// Threat model: the provider is the only component that talks to the secret
-// store; the rest of the app reads through `getSecret`/`reloadSecrets`.
-// Failure modes: if the provider is unreachable at boot we fail fast (same as
-// a missing env var today); if a hot reload fails we keep the last known-good
-// values and log, so a transient Vault/AWS outage never takes the API down.
-
-export type SecretProviderKind = "env" | "vault" | "aws-sm";
-
-// Names of the secrets that are rotatable at runtime. Anything not listed here
-// is treated as static config and only read once at boot.
-export const ROTATABLE_SECRET_NAMES = [
-  "JWT_SECRET",
-  "API_KEY",
-  "SPONSOR_SECRET_KEY",
-  "RESEND_API_KEY",
-  "AWS_SES_SECRET_ACCESS_KEY",
-] as const;
-
-export type RotatableSecretName = (typeof ROTATABLE_SECRET_NAMES)[number];
-
-export interface SecretProvider {
-  readonly kind: SecretProviderKind;
-  /** Fetch the current value for a secret, or undefined if unset. */
-  get(name: string): Promise<string | undefined>;
-  /** Fetch all rotatable secrets in one round-trip. */
-  getAll(names: readonly string[]): Promise<Record<string, string | undefined>>;
-}
-
-// Env provider: reads from process.env. This is the default and preserves the
-// existing behaviour for local dev, tests, and any deployment that has not
-// opted into a managed store yet.
-class EnvSecretProvider implements SecretProvider {
-  readonly kind = "env" as const;
-  async get(name: string): Promise<string | undefined> {
-    return process.env[name];
-  }
-  async getAll(names: readonly string[]): Promise<Record<string, string | undefined>> {
-    const out: Record<string, string | undefined> = {};
-    for (const name of names) out[name] = process.env[name];
-    return out;
-  }
-}
-
-// Vault provider: reads KV v2 secrets from a HashiCorp Vault instance. Uses the
-// HTTP API directly (no SDK dependency) so this stays a zero-install change.
-// VAULT_ADDR + VAULT_TOKEN are themselves bootstrapped from env — they are the
-// root of trust and are expected to be short-lived (Vault AppRole / OIDC).
-class VaultSecretProvider implements SecretProvider {
-  readonly kind = "vault" as const;
-  constructor(
-    private readonly addr: string,
-    private readonly token: string,
-    private readonly mount: string,
-    private readonly path: string
-  ) {}
-
-  private async readAll(): Promise<Record<string, string | undefined>> {
-    const url = `${this.addr.replace(/\/$/, "")}/v1/${this.mount}/data/${this.path}`;
-    const res = await fetch(url, {
-      headers: { "X-Vault-Token": this.token },
-    });
-    if (!res.ok) {
-      throw new Error(`Vault read failed: ${res.status} ${res.statusText}`);
-    }
-    const body = (await res.json()) as { data?: { data?: Record<string, unknown> } };
-    const data = body.data?.data ?? {};
-    const out: Record<string, string | undefined> = {};
-    for (const [k, v] of Object.entries(data)) {
-      out[k] = typeof v === "string" ? v : v === undefined ? undefined : String(v);
-    }
-    return out;
-  }
-
-  async get(name: string): Promise<string | undefined> {
-    return (await this.readAll())[name];
-  }
-  async getAll(names: readonly string[]): Promise<Record<string, string | undefined>> {
-    const all = await this.readAll();
-    const out: Record<string, string | undefined> = {};
-    for (const name of names) out[name] = all[name];
-    return out;
-  }
-}
-
-// AWS Secrets Manager provider: reads a single JSON secret blob whose keys are
-// the secret names. Uses the AWS SDK v3 client that is already a transitive
-// dependency of the SES email provider, so no new install is required.
-class AwsSecretsManagerProvider implements SecretProvider {
-  readonly kind = "aws-sm" as const;
-  constructor(
-    private readonly region: string,
-    private readonly secretId: string
-  ) {}
-
-  private async readAll(): Promise<Record<string, string | undefined>> {
-    // Lazy import so deployments that use env/Vault never load the AWS SDK.
-    const { SecretsManagerClient, GetSecretValueCommand } = await import(
-      "@aws-sdk/client-secrets-manager"
-    );
-    const client = new SecretsManagerClient({ region: this.region });
-    const res = await client.send(new GetSecretValueCommand({ SecretId: this.secretId }));
-    const raw = res.SecretString;
-    if (!raw) return {};
-    const parsed = JSON.parse(raw) as Record<string, unknown>;
-    const out: Record<string, string | undefined> = {};
-    for (const [k, v] of Object.entries(parsed)) {
-      out[k] = typeof v === "string" ? v : v === undefined ? undefined : String(v);
-    }
-    return out;
-  }
-
-  async get(name: string): Promise<string | undefined> {
-    return (await this.readAll())[name];
-  }
-  async getAll(names: readonly string[]): Promise<Record<string, string | undefined>> {
-    const all = await this.readAll();
-    const out: Record<string, string | undefined> = {};
-    for (const name of names) out[name] = all[name];
-    return out;
-  }
-}
-
-// Build the provider from env. Kept separate from the zod schema below so the
-// provider can be constructed before the full config is validated (the
-// provider itself supplies some of the values the schema validates).
-export function createSecretProvider(env: NodeJS.ProcessEnv = process.env): SecretProvider {
-  const kind = (env.SECRET_PROVIDER ?? "env") as SecretProviderKind;
-  switch (kind) {
-    case "vault": {
-      const addr = env.VAULT_ADDR;
-      const token = env.VAULT_TOKEN;
-      if (!addr || !token) {
-        throw new Error("SECRET_PROVIDER=vault requires VAULT_ADDR and VAULT_TOKEN");
-      }
-      return new VaultSecretProvider(
-        addr,
-        token,
-        env.VAULT_SECRET_MOUNT ?? "secret",
-        env.VAULT_SECRET_PATH ?? "globewallet"
-      );
-    }
-    case "aws-sm": {
-      const region = env.AWS_REGION ?? env.AWS_SES_REGION;
-      const secretId = env.AWS_SECRETS_MANAGER_SECRET_ID;
-      if (!region || !secretId) {
-        throw new Error(
-          "SECRET_PROVIDER=aws-sm requires AWS_REGION (or AWS_SES_REGION) and AWS_SECRETS_MANAGER_SECRET_ID"
-        );
-      }
-      return new AwsSecretsManagerProvider(region, secretId);
-    }
-    case "env":
-      return new EnvSecretProvider();
-    default:
-      throw new Error(`Unknown SECRET_PROVIDER "${kind}" (expected env, vault, or aws-sm)`);
-  }
-}
-
-// In-memory cache of the last known-good rotatable secret values. Reads go
-// through here so hot reload is a single atomic swap and a failed reload never
-// leaves the app with a half-updated set of secrets.
-let secretCache: Record<string, string | undefined> = {};
-let secretProvider: SecretProvider = new EnvSecretProvider();
-
-/**
- * Load (or reload) all rotatable secrets from the configured provider.
- *
- * On success the cache is swapped atomically. On failure the previous values
- * are retained and the error is rethrown so callers (boot path or the
- * rotation webhook) can decide whether to fail fast or just log.
- */
-export async function reloadSecrets(
-  provider: SecretProvider = secretProvider
-): Promise<Record<string, string | undefined>> {
-  const fresh = await provider.getAll(ROTATABLE_SECRET_NAMES);
-  secretCache = { ...fresh };
-  secretProvider = provider;
-  return secretCache;
-}
-
-/** Read a rotatable secret from the cache, falling back to env. */
-export function getSecret(name: RotatableSecretName): string | undefined {
-  return secretCache[name] ?? process.env[name];
-}
-
-/** Exposed for tests and the rotation webhook to inspect the active provider. */
-export function getSecretProviderKind(): SecretProviderKind {
-  return secretProvider.kind;
-}
+// #283 — secret providers live in ./secrets (loaded before this module
+// parses process.env; see index.ts).
+export {
+  ROTATABLE_SECRET_NAMES,
+  createSecretProvider,
+  getSecret,
+  getSecretProviderKind,
+  reloadSecrets,
+} from "./secrets";
+export type { RotatableSecretName, SecretProvider, SecretProviderKind } from "./secrets";
 
 // #41 — CORS origins are validated at startup so a typo (trailing space,
 // missing scheme) fails fast with a clear message instead of silently
@@ -289,79 +100,12 @@ const envSchema = z.object({
   // holds the raw secret key. SPONSOR_KMS_KEY_ID is the KMS key alias/ARN.
   SPONSOR_KMS_KEY_ID: z.string().optional(),
   SPONSOR_KMS_REGION: z.string().optional(),
-  // "in-process" serializes concurrent submissions for the same source
-  // account within a single Node process only. Running more than one
-  // instance of this API requires "redis" (using REDIS_URL below) to get
-  // the same guarantee across instances — see docs/operations/concurrency.md.
+  // "redis" makes the health check report Redis as a hard dependency.
+  // The name is historical: the per-account submission lock it once chose
+  // was removed (clients sign and sequence their own transactions, see
+  // docs/operations/concurrency.md).
   LOCK_BACKEND: z.enum(["in-process", "redis"]).default("in-process"),
 
-  // #292 — channel account pool for high-throughput sponsored submissions.
-  //
-  // Sponsored (fee-bumped) submissions used to serialise on a single source
-  // account, capping throughput at one transaction per ledger. The pool gives
-  // each in-flight submission its own leased channel account so up to
-  // CHANNEL_POOL_SIZE transactions can land per ledger.
-  //
-  // Threat model: channel secret keys are the only signing authority the pool
-  // holds; they can only spend their own account's XLM (fees are paid by the
-  // treasury via fee-bump), so a leak is bounded to the channel balances.
-  // Prefer CHANNEL_ACCOUNTS_KMS_KEY_ID so raw seeds never live in env.
-  //
-  // Failure modes: when the pool is disabled or exhausted, submissions fall
-  // back to the legacy single-source path (serialised, still correct).
-  CHANNEL_POOL_ENABLED: z
-    .enum(["true", "false"])
-    .default("false")
-    .transform((v) => v === "true"),
-  // Number of channel accounts in the pool. Each leased channel allows one
-  // in-flight transaction, so this is the effective per-ledger throughput.
-  CHANNEL_POOL_SIZE: z.coerce.number().int().positive().max(100).default(4),
-  // Comma-separated Stellar secret seeds (S...) for the channel accounts.
-  // Must contain at least CHANNEL_POOL_SIZE entries when the pool is enabled
-  // and no KMS reference is configured. Parsed into an array below.
-  CHANNEL_ACCOUNT_SECRETS: z
-    .string()
-    .optional()
-    .transform((raw, ctx) => {
-      if (raw === undefined || raw.trim() === "") return [] as string[];
-      const seeds = raw
-        .split(",")
-        .map((entry) => entry.trim())
-        .filter((entry) => entry.length > 0);
-      for (const seed of seeds) {
-        if (!/^S[A-Z2-7]{55}$/.test(seed)) {
-          ctx.addIssue({
-            code: z.ZodIssueCode.custom,
-            message: `CHANNEL_ACCOUNT_SECRETS entry is not a Stellar secret seed (S...): ${seed.slice(0, 4)}...`,
-          });
-          return z.NEVER;
-        }
-      }
-      return seeds;
-    }),
-  // Alternative to CHANNEL_ACCOUNT_SECRETS: a KMS key alias/ARN whose secret
-  // payload is a JSON array of channel seeds. Takes precedence when set.
-  CHANNEL_ACCOUNTS_KMS_KEY_ID: z.string().optional(),
-  // Region for CHANNEL_ACCOUNTS_KMS_KEY_ID; falls back to SPONSOR_KMS_REGION.
-  CHANNEL_ACCOUNTS_KMS_REGION: z.string().optional(),
-  // A channel account below this XLM balance is topped up before use.
-  CHANNEL_MIN_XLM_BALANCE: z.coerce.number().positive().default(2),
-  // Amount of XLM sent from the treasury to top a channel back up.
-  CHANNEL_TOPUP_XLM: z.coerce.number().positive().default(10),
-  // How long a channel lease is held before it is considered abandoned and
-  // reclaimed (covers a stuck submission). Must exceed a ledger close.
-  CHANNEL_LEASE_TTL_MS: z.coerce.number().int().positive().default(30_000),
-  // Treasury account that fee-bumps channel transactions and funds top-ups.
-  // Either a raw secret seed (dev/test only) or a KMS reference.
-  TREASURY_SECRET: z
-    .string()
-    .regex(/^S[A-Z2-7]{55}$/, "must be a Stellar secret seed (S...)")
-    .optional(),
-  TREASURY_KMS_KEY_ID: z.string().optional(),
-  // Region for TREASURY_KMS_KEY_ID; falls back to SPONSOR_KMS_REGION.
-  TREASURY_KMS_REGION: z.string().optional(),
-  // How often the pool monitor checks channel balances, in milliseconds.
-  CHANNEL_MONITOR_INTERVAL_MS: z.coerce.number().int().positive().default(60_000),
 
   // Soroban RPC is a distinct protocol/endpoint from Horizon (simulate/send/
   // getTransaction vs. classic submitTransaction) and testnet/mainnet often
@@ -409,9 +153,8 @@ const envSchema = z.object({
   // determines which X-Forwarded-For entry Express treats as the real
   // client IP, which is what express-rate-limit keys its per-IP buckets on.
   //
-  // Must match the ACTUAL deployment topology — docs/operations/concurrency.md already
-  // documents this service running as "multiple processes, containers, or
-  // pods behind a load balancer" (the reason RedisAccountLock exists), so a
+  // Must match the ACTUAL deployment topology — this service runs as
+  // multiple processes, containers, or pods behind a load balancer, so a
   // value of 0 (no trust proxy set) is almost certainly wrong in production
   // and silently pools every real client's rate limit into one shared
   // bucket keyed on the proxy's own address.
@@ -593,29 +336,85 @@ const envSchema = z.object({
   SEP12_MAX_PAYLOAD_BYTES: z.coerce.number().int().positive().max(1_048_576).default(65_536),
 });
 
-export const config = envSchema.parse(process.env);
+// Env vars read directly via process.env outside the zod schema above.
+const EXTRA_KNOWN_ENV_VARS = [
+  "ACTIVITY_CURSOR_SECRET",
+  "AUDIT_LOG_RETENTION_DAYS",
+  "AWS_ACCESS_KEY_ID",
+  "AWS_REGION",
+  "AWS_SECRET_ACCESS_KEY",
+  "AWS_SESSION_TOKEN",
+  "DEVICE_RETENTION_DAYS",
+  "JWT_ACCESS_EXPIRES_IN",
+  "JWT_REFRESH_EXPIRES_IN",
+  "MANIFEST_REQUIRE_SIGNATURE",
+  "MANIFEST_TRUSTED_PUBLIC_KEYS",
+  "OPS_ALERT_PAGERDUTY_ROUTING_KEY",
+  "OPS_ALERT_SLACK_WEBHOOK_URL",
+  "RISK_HASH_SALT",
+  "RISK_RECOVERY_WINDOW_MS",
+  "RISK_STEP_UP_THRESHOLD",
+  "RISK_UNUSUAL_AMOUNT_THRESHOLD",
+  "RISK_VELOCITY_MAX_COUNT",
+  "RISK_VELOCITY_WINDOW_MS",
+  "SESSION_RETENTION_DAYS",
+  "SLOW_QUERY_THRESHOLD_MS",
+  "TELEMETRY_SAMPLE_RATE",
+  "VAPID_PRIVATE_KEY",
+  "VAPID_PUBLIC_KEY",
+  "VAPID_SUBJECT",
+] as const;
 
-// #292 — cross-field validation for the channel pool. Kept outside the zod
-// object so the error message can name the exact missing setting.
-if (config.CHANNEL_POOL_ENABLED) {
-  const hasSecrets = config.CHANNEL_ACCOUNT_SECRETS.length > 0;
-  const hasKms = Boolean(config.CHANNEL_ACCOUNTS_KMS_KEY_ID);
-  if (!hasSecrets && !hasKms) {
-    throw new Error(
-      "CHANNEL_POOL_ENABLED=true requires CHANNEL_ACCOUNT_SECRETS or CHANNEL_ACCOUNTS_KMS_KEY_ID"
-    );
-  }
-  if (hasSecrets && config.CHANNEL_ACCOUNT_SECRETS.length < config.CHANNEL_POOL_SIZE) {
-    throw new Error(
-      `CHANNEL_ACCOUNT_SECRETS has ${config.CHANNEL_ACCOUNT_SECRETS.length} entries but CHANNEL_POOL_SIZE is ${config.CHANNEL_POOL_SIZE}`
-    );
-  }
-  if (!config.TREASURY_SECRET && !config.TREASURY_KMS_KEY_ID) {
-    throw new Error(
-      "CHANNEL_POOL_ENABLED=true requires TREASURY_SECRET or TREASURY_KMS_KEY_ID for fee-bumps and top-ups"
-    );
-  }
+const KNOWN_ENV_VARS: ReadonlySet<string> = new Set([
+  ...Object.keys(envSchema.shape),
+  ...EXTRA_KNOWN_ENV_VARS,
+]);
+
+// Prefixes owned by this service (first `_`-segment of every known var).
+// Generic runtime prefixes (NODE_OPTIONS, ...) are never flagged.
+const IGNORED_ENV_PREFIXES = new Set(["NODE", "NPM", "JEST"]);
+const KNOWN_ENV_PREFIXES: ReadonlySet<string> = new Set(
+  Array.from(KNOWN_ENV_VARS)
+    .filter((name) => name.includes("_"))
+    .map((name) => name.split("_")[0])
+    .filter((prefix) => !IGNORED_ENV_PREFIXES.has(prefix))
+);
+
+const SENSITIVE_ENV_PATTERN = /SECRET|TOKEN|PASSWORD|PRIVATE|_KEY|SALT|DATABASE_URL|REDIS_URL|WEBHOOK/;
+
+export interface ConfigValidationResult {
+  /** Env vars sharing a known prefix that this service never reads (likely typos). */
+  unknownVars: string[];
+  errors: string[];
 }
+
+/**
+ * Startup check: flags env vars that look like ours (known prefix) but are
+ * not read anywhere, e.g. `STELLAR_NETWROK`, so a typo does not silently
+ * fall back to a default.
+ */
+export function validateConfig(env: NodeJS.ProcessEnv = process.env): ConfigValidationResult {
+  const unknownVars = Object.keys(env)
+    .filter((name) => /^[A-Z][A-Z0-9_]*$/.test(name))
+    .filter((name) => !KNOWN_ENV_VARS.has(name))
+    .filter((name) => KNOWN_ENV_PREFIXES.has(name.split("_")[0]))
+    .sort();
+  const errors = unknownVars.map(
+    (name) => `Unknown environment variable ${name} (not read by the API; check for a typo)`
+  );
+  return { unknownVars, errors };
+}
+
+/** One-line `KEY=value` summary of the known env vars that are set; secrets redacted. */
+export function formatConfigSummary(env: NodeJS.ProcessEnv = process.env): string {
+  return Object.keys(env)
+    .filter((name) => KNOWN_ENV_VARS.has(name) && env[name] !== undefined)
+    .sort()
+    .map((name) => `${name}=${SENSITIVE_ENV_PATTERN.test(name) ? "[REDACTED]" : env[name]}`)
+    .join(" ");
+}
+
+export const config = envSchema.parse(process.env);
 
 // Read the package version once at boot. Resolved relative to this file so it
 // works both under ts-node (src/) and compiled output (dist/).

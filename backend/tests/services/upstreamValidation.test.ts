@@ -134,7 +134,7 @@ describe("Upstream Horizon & Soroban RPC response validation (#294)", () => {
       ).rejects.toBeInstanceOf(UpstreamValidationError);
     });
 
-    it("fails closed in destinationRequiresMemo and accountRequiresMemo on malformed SEP-29 data_attr", async () => {
+    it("fails closed in destinationRequiresMemo, buildPayment and accountRequiresMemo on malformed SEP-29 data_attr", async () => {
       const stellar = new StellarService();
       const source = StellarSdk.Keypair.random();
       const destination = StellarSdk.Keypair.random().publicKey();
@@ -150,8 +150,8 @@ describe("Upstream Horizon & Soroban RPC response validation (#294)", () => {
         UpstreamValidationError
       );
       await expect(
-        stellar.sendPayment({
-          sourceSecretKey: source.secret(),
+        stellar.buildPayment({
+          sourcePublicKey: source.publicKey(),
           destinationPublicKey: destination,
           amount: "5",
         })
@@ -475,7 +475,7 @@ describe("Upstream Horizon & Soroban RPC response validation (#294)", () => {
 
   describe("Response size limits & HTTP client guards", () => {
     it("enforces maxResponseBytes on Horizon and Soroban RPC payloads", async () => {
-      const tightHorizon = new StellarService(undefined, null, { maxResponseBytes: 512 });
+      const tightHorizon = new StellarService(null, { maxResponseBytes: 512 });
       const pub = StellarSdk.Keypair.random().publicKey();
 
       jest.spyOn(Horizon.Server.prototype, "loadAccount").mockResolvedValueOnce(
@@ -557,7 +557,7 @@ describe("Upstream Horizon & Soroban RPC response validation (#294)", () => {
   describe("Shared error envelope integration on Express routes", () => {
     it("surfaces malformed and oversized Horizon responses as 502 HORIZON_ERROR without stack traces", async () => {
       const pub = StellarSdk.Keypair.random().publicKey();
-      const app = createApp(new StellarService(undefined, null, { maxResponseBytes: 512 }));
+      const app = createApp(new StellarService(null, { maxResponseBytes: 512 }));
 
       // 1. Malformed balance response -> 502 HORIZON_ERROR
       jest.spyOn(Horizon.Server.prototype, "loadAccount").mockResolvedValueOnce(

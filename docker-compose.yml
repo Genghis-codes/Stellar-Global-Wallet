@@ -35,7 +35,10 @@ services:
       target: seed
     command: ["npm", "run", "seed:demo", "--workspace", "backend"]
     env_file:
-      - backend/.env
+      # Optional so `docker compose exec/ps` (and CI, which has no .env)
+      # do not fail before any service is touched.
+      - path: backend/.env
+        required: false
     environment:
       DATABASE_URL: postgresql://user:password@postgres:5432/globewallet
       REDIS_URL: redis://redis:6379
@@ -57,7 +60,10 @@ services:
       # JWT_SECRET, API_KEY, CORS_ORIGIN, etc. DATABASE_URL/REDIS_URL from it
       # are overridden by `environment` below, which points at the
       # containers on the compose network instead of localhost.
-      - backend/.env
+      # Optional so `docker compose exec/ps` (and CI, which has no .env)
+      # do not fail before any service is touched.
+      - path: backend/.env
+        required: false
     environment:
       DATABASE_URL: postgresql://user:password@postgres:5432/globewallet
       REDIS_URL: redis://redis:6379

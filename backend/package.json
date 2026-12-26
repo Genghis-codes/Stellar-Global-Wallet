@@ -2,11 +2,12 @@
   "name": "globe-wallet-backend",
   "version": "0.1.0",
   "private": true,
+  "license": "UNLICENSED",
   "description": "GlobeWallet REST API — Node.js + Express + TypeScript",
   "main": "dist/index.js",
   "scripts": {
     "dev": "tsx watch src/index.ts",
-    "build": "tsc -p tsconfig.json",
+    "build": "tsc -p tsconfig.json && cp src/migrations/*.sql dist/migrations/",
     "start": "node dist/index.js",
     "test": "jest",
     "test:e2e": "E2E_TESTNET=1 jest --config jest.e2e.config.js",
@@ -65,6 +66,6 @@
     "typescript": "^5.9.3"
   },
   "engines": {
-    "node": ">=20.19"
+    "node": ">=22.19.0"
   }
 }

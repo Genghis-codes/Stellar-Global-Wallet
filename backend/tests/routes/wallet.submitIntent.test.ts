@@ -3,7 +3,6 @@ import * as StellarSdk from "@stellar/stellar-sdk";
 import { createClientSigningRouter } from "../../src/routes/clientSigning";
 import { StellarService } from "../../src/services/stellar";
 import { BuiltTransactionRegistry, InMemoryBuiltTransactionStore } from "../../src/services/builtTransactions";
-import { InProcessAccountLock } from "../../src/services/locks/accountLock";
 import { metrics, resetMetrics } from "../../src/services/metrics";
 import { appWithRouter, authHeader } from "../helpers/routerApp";
 import { feeBumped, signedPayment, TEST_PASSPHRASE } from "../helpers/signedTx";
@@ -51,7 +50,7 @@ describe("POST /api/v1/wallet/submit — envelope must match a build (issue #194
     registry = new BuiltTransactionRegistry(new InMemoryBuiltTransactionStore(), TEST_PASSPHRASE);
     app = appWithRouter(
       "/api/v1/wallet",
-      createClientSigningRouter(new StellarService(new InProcessAccountLock(), registry))
+      createClientSigningRouter(new StellarService(registry))
     );
     jest.spyOn(console, "error").mockImplementation(() => undefined);
   });
@@ -126,7 +125,7 @@ describe("POST /api/v1/wallet/submit — envelope must match a build (issue #194
     const store = new InMemoryBuiltTransactionStore();
     await store.save({ ...(await otherNetwork.record(built.tx, { kind: "payment", params: {} })) });
     registry = new BuiltTransactionRegistry(store, TEST_PASSPHRASE);
-    app = appWithRouter("/api/v1/wallet", createClientSigningRouter(new StellarService(new InProcessAccountLock(), registry)));
+    app = appWithRouter("/api/v1/wallet", createClientSigningRouter(new StellarService(registry)));
     mockSubmit();
 
     const res = await post().send({ signedXdr: built.xdr }).expect(400);

@@ -1,7 +1,7 @@
 import { describe, it, expect, beforeEach, afterEach } from "@jest/globals";
-import { sendPush, resetRateLimit } from "../../../src/services/pushSender";
-import { Device } from "../../../src/services/deviceRegistry";
-import { metrics, resetMetrics } from "../../../src/services/metrics";
+import { sendPush, resetRateLimit } from "../../src/services/pushSender";
+import { Device } from "../../src/services/deviceRegistry";
+import { metrics, resetMetrics } from "../../src/services/metrics";
 
 describe("pushSender", () => {
   beforeEach(() => {

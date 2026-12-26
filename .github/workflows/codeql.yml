@@ -12,11 +12,17 @@ on:
 
 permissions:
   contents: read
-  security-events: write
-  actions: read
+
+concurrency:
+  group: ${{ github.workflow }}-${{ github.event.pull_request.number || github.ref }}
+  cancel-in-progress: ${{ github.event_name == 'pull_request' }}
 
 jobs:
   analyze:
+    permissions:
+      contents: read
+      security-events: write  # upload SARIF
+      actions: read
     name: Analyze (${{ matrix.language }})
     runs-on: ubuntu-latest
     strategy:

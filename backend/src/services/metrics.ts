@@ -234,18 +234,14 @@ function register<T extends Counter | Histogram | Gauge>(metric: T): T {
 }
 
 export const metrics = {
+  /** #219 — Postgres pool connections by state (total / idle / waiting). */
+  dbPoolConnections: register(
+    new Gauge("db_pool_connections", "Postgres pool connections, by state (total, idle, waiting)")
+  ),
   /** #194 — signed envelopes refused at /wallet/submit, by reason. */
   submitRejected: register(
     new Counter("wallet_submit_rejected_total", "Signed envelopes refused before relay, by reason")
   ),
-  /** #197 — time spent waiting for an account lock, by backend. */
-  lockWaitMs: register(new Histogram("account_lock_wait_ms", "Milliseconds spent waiting to acquire an account lock")),
-  /** #197 — acquisitions that found the lock already held at least once. */
-  lockContended: register(new Counter("account_lock_contended_total", "Lock acquisitions that had to wait")),
-  /** #197 — acquisitions that gave up (timeout) or could not reach the backend. */
-  lockFailures: register(new Counter("account_lock_failures_total", "Lock acquisitions that failed, by reason")),
-  /** #197 — leases that could not be extended because they had already expired or were taken over. */
-  lockLeaseLost: register(new Counter("account_lock_lease_lost_total", "Lease extensions refused by the lock backend")),
   /** #196 — sponsored-reserve onboarding and reclamation. */
   sponsorships: register(new Counter("sponsored_reserves_total", "Sponsored reserve events, by event and kind")),
 
@@ -335,26 +331,6 @@ export const metrics = {
   /** #124 — Rate limit rejects for push sending. */
   pushRateLimited: register(
     new Counter("push_rate_limited_total", "Push notifications rejected due to rate limiting")
-  ),
-  /** #292 — Channel accounts currently leased out of the pool, by channel. */
-  channelPoolInUse: register(
-    new Gauge("channel_pool_in_use", "Channel accounts currently leased from the pool, by channel")
-  ),
-  /** #292 — Time spent waiting for a channel account lease, by outcome. */
-  channelPoolLeaseWaitMs: register(
-    new Histogram(
-      "channel_pool_lease_wait_ms",
-      "Milliseconds spent waiting to acquire a channel account lease",
-      [1, 5, 10, 25, 50, 100, 250, 500, 1000, 2500, 5000, 10000, 30000]
-    )
-  ),
-  /** #292 — Channel account top-ups from the treasury, by channel and outcome. */
-  channelTopups: register(
-    new Counter("channel_topups_total", "Channel account top-ups from the treasury, by channel and outcome")
-  ),
-  /** #292 — Fee-bump submissions that failed, by reason. */
-  feeBumpFailures: register(
-    new Counter("fee_bump_failures_total", "Fee-bump submissions that failed, by reason")
   ),
   /** #289 — Claimable balance notifications emitted, by kind and outcome. */
   claimableBalanceNotifications: register(

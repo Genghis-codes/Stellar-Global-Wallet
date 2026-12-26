@@ -1,29 +1,14 @@
-jest.mock("../services/stellar", () => {
-  const mockKeypair = {
-    publicKey: () => "GABC1234",
-    secret: () => "SABC1234",
-  };
-  return {
-    StellarService: jest.fn().mockImplementation(() => ({
-      generateKeypair: () => mockKeypair,
-      getAccount: jest.fn(),
-      getBalances: jest.fn(),
-      getTransactions: jest.fn(),
-      sendPayment: jest.fn(),
-    })),
-  };
-});
-
-// POST /wallet/keypair now also writes an audit log entry (issue #43) via a
-// real pg Pool — mock it out so this suite doesn't need a live Postgres.
-jest.mock("../services/auditLog", () => ({
-  logKeypairIssuance: jest.fn().mockResolvedValue(undefined),
+jest.mock("../services/stellar", () => ({
+  StellarService: jest.fn().mockImplementation(() => ({
+    getAccount: jest.fn(),
+    getBalances: jest.fn(),
+    getTransactions: jest.fn(),
+  })),
 }));
 
 import request from "supertest";
 import { createApp } from "../app";
-import { revokeAllSessions } from "../services/sessionStore";
-import { generateRefreshToken } from "../utils/jwt";
+import { generateRefreshToken, revokeAllSessions } from "../utils/jwt";
 
 const app = createApp();
 
@@ -149,7 +134,7 @@ describe("POST /api/v1/auth/refresh", () => {
     expect(res.body.refreshToken).not.toBe(refreshToken);
   });
 
-  it("rejects already-rotated refresh token", async () => {
+  it("rejects an already-rotated refresh token as reuse (TOKEN_REUSE_DETECTED)", async () => {
     const login = await request(app)
       .post("/api/v1/auth/login")
       .set("x-api-key", "test-api-key");
@@ -165,7 +150,7 @@ describe("POST /api/v1/auth/refresh", () => {
       .send({ refreshToken })
       .expect(401)
       .expect(({ body }) => {
-        expect(body.error.code).toBe("REFRESH_TOKEN_INVALID");
+        expect(body.error.code).toBe("TOKEN_REUSE_DETECTED");
       });
   });
 
@@ -310,14 +295,6 @@ describe("x-api-key is no longer accepted on protected routes (#40)", () => {
       .post("/api/v1/wallet/send/build")
       .set("x-api-key", "test-api-key")
       .send({});
-    expect(res.status).toBe(401);
-    expect(res.body.error.code).toBe("AUTH_HEADER_INVALID");
-  });
-
-  it("rejects x-api-key on /wallet/keypair with 401", async () => {
-    const res = await request(app)
-      .post("/api/v1/wallet/keypair")
-      .set("x-api-key", "test-api-key");
     expect(res.status).toBe(401);
     expect(res.body.error.code).toBe("AUTH_HEADER_INVALID");
   });

@@ -1,5 +1,5 @@
 import { NextFunction, Request, Response } from "express";
-import { Keypair, StrKey } from "@stellar/stellar-sdk";
+import { StrKey } from "@stellar/stellar-sdk";
 import { AccountMismatchError, AppError, UnauthorizedError } from "../errors/appError";
 
 export type TargetAccountResolver = (req: Request) => string | undefined;
@@ -29,24 +29,6 @@ const ACTOR_FIELDS = [
 
 export type ActorField = (typeof ACTOR_FIELDS)[number];
 
-/** Legacy custodial fields that carry a raw secret seed instead of a public key. */
-const SECRET_ACTOR_FIELDS = [
-  "sourceSecretKey",
-  "userSecretKey",
-  "feeSecretKey",
-] as const;
-
-function tryPublicKeyFromSecret(value: unknown): string | undefined {
-  if (typeof value !== "string" || !StrKey.isValidEd25519SecretSeed(value)) {
-    return undefined;
-  }
-  try {
-    return Keypair.fromSecret(value).publicKey();
-  } catch {
-    return undefined;
-  }
-}
-
 /**
  * Collects every actor value present in the request body/query, keyed by
  * field name. Used to detect ambiguous requests that name more than one
@@ -62,20 +44,6 @@ function collectActorValues(req: Request): Map<string, string> {
         found.set(field, value);
         break;
       }
-    }
-  }
-  for (const field of SECRET_ACTOR_FIELDS) {
-    const derived = tryPublicKeyFromSecret(body[field]);
-    if (derived) found.set(field, derived);
-  }
-  if (Array.isArray(body.signerSecretKeys)) {
-    const derivedKeys = body.signerSecretKeys
-      .map((entry) => tryPublicKeyFromSecret(entry))
-      .filter((k): k is string => k !== undefined);
-    if (derivedKeys.length > 0) {
-      const sub = req.user?.sub;
-      const chosen = sub && derivedKeys.includes(sub) ? sub : derivedKeys[0];
-      found.set("signerSecretKeys", chosen);
     }
   }
   return found;
@@ -104,20 +72,6 @@ export function resolveActingAccount(
   for (const field of ACTOR_FIELDS) {
     for (const value of [body[field], query[field]]) {
       if (typeof value === "string" && value.length > 0) return value;
-    }
-  }
-  for (const field of SECRET_ACTOR_FIELDS) {
-    const derived = tryPublicKeyFromSecret(body[field]);
-    if (derived) return derived;
-  }
-  if (Array.isArray(body.signerSecretKeys)) {
-    const derivedKeys = body.signerSecretKeys
-      .map((entry) => tryPublicKeyFromSecret(entry))
-      .filter((k): k is string => k !== undefined);
-    if (derivedKeys.length > 0) {
-      const sub = req.user?.sub;
-      if (sub && derivedKeys.includes(sub)) return sub;
-      return derivedKeys[0];
     }
   }
   return undefined;

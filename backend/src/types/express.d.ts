@@ -1,5 +1,5 @@
 declare namespace Express {
   interface Request {
-    user?: { sub: string };
+    user?: { sub: string; sessionId?: string };
   }
 }

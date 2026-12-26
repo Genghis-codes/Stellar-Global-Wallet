@@ -41,7 +41,7 @@ const DEFAULT_OPTIONS: Required<SeedOptions> = {
   sorobanRpcUrl: process.env.SOROBAN_RPC_URL ?? "https://soroban-testnet.stellar.org",
   networkPassphrase: process.env.NETWORK_PASSPHRASE ?? "Test SDF Network ; September 2015",
   friendbotUrl: process.env.FRIENDBOT_URL ?? "https://friendbot.stellar.org",
-  contractId: process.env.GLOBE_WALLET_CONTRACT_ID ?? "CBGLPMNSM4FWMIZ6FFBSRN7FNVCHCI2SLZNODA27LEOXFPLWNYEAEP3K",
+  contractId: process.env.GLOBE_WALLET_CONTRACT_ID ?? "CDCBI5HN3WKD72NRBO26GTGON4KMUA6CAWN5YXSR44YQUQ2J4XL7SIMH",
   seedEntropy: "stellar-global-wallet-demo-seed-v1",
 };
 

@@ -10,7 +10,6 @@
  * of live Horizon (:18000), Soroban RPC (:18001), Postgres (:15432), and
  * Redis (:16379), asserting:
  *   - Shared error envelopes with valid ERROR_CODES (zero secret/stack leaks)
- *   - Fail-closed RedisAccountLock (zero unlocked submissions)
  *   - Zero duplicate submissions under latency, resets, and partitions
  *   - Clean automatic recovery after toxics are removed
  */
@@ -23,8 +22,6 @@ import { createApp } from "../../src/app";
 import { StellarService } from "../../src/services/stellar";
 import { SorobanService } from "../../src/services/soroban";
 import { GlobeWalletContract } from "../../src/services/contracts/globeWallet";
-import { RedisAccountLock } from "../../src/services/locks/redisAccountLock";
-import { LockUnavailableError } from "../../src/services/stellarErrors";
 import { initKeys } from "../../src/utils/jwtKeys";
 import { generateAccessToken } from "../../src/utils/jwt";
 import { ToxiproxyClient } from "./toxiproxyClient";
@@ -96,8 +93,7 @@ maybeDescribe("Live Toxiproxy Chaos Suite (Horizon, RPC, Postgres, Redis) (#234)
 
     await Promise.all([fundAccount(alice), fundAccount(bob)]);
 
-    const lock = new RedisAccountLock(redisClient, { maxWaitMs: 3000, retryDelayMs: 100 });
-    const stellar = new StellarService(lock, null, {
+    const stellar = new StellarService(null, {
       horizonUrl: HORIZON_PROXY_URL,
       networkPassphrase: PASSPHRASE,
     });
@@ -252,7 +248,29 @@ maybeDescribe("Live Toxiproxy Chaos Suite (Horizon, RPC, Postgres, Redis) (#234)
     expect(rows[0].ok).toBe(1);
   });
 
-  it("Redis partition fails RedisAccountLock closed (LOCK_UNAVAILABLE) and degrades health", async () => {
+  it("Redis partition degrades health", async () => {
+    await toxiproxy.withPartition("redis", async () => {
+      const details = await request(app).get("/api/v1/health/details");
+      expect(details.body.status).toBe("degraded");
+      expect(details.body.checks.postgres.ok).toBe(false);
+    });
+
+    await toxiproxy.withToxic(
+      "postgres",
+      { type: "latency", attributes: { latency: 2000, jitter: 0 } },
+      async () => {
+        const details = await request(app).get("/api/v1/health/details");
+        expect(details.body.checks.postgres.ok).toBe(false);
+        expect(details.body.checks.postgres.error).toBe("TimeoutError");
+      }
+    );
+
+    // Healed: pool reconnects and query succeeds.
+    const { rows } = await pgPool.query("SELECT 1 AS ok");
+    expect(rows[0].ok).toBe(1);
+  });
+
+  it("Redis partition degrades health", async () => {
     await toxiproxy.withPartition("redis", async () => {
       const lock = new RedisAccountLock(redisClient, { maxWaitMs: 500, retryDelayMs: 50 });
       const work = jest.fn(async () => "never");

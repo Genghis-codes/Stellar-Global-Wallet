@@ -103,6 +103,10 @@ export const SOROBAN_RESULT_CODE_MESSAGES: Record<string, { code: ErrorCode; mes
   txMalformed: { code: "SOROBAN_TX_FAILED", message: "Transaction is malformed." },
   txSorobanInvalid: { code: "SOROBAN_REBUILD_REQUIRED", message: "Soroban transaction is invalid and must be rebuilt." },
   txFeeBumpInnerFailed: { code: "SOROBAN_TX_FAILED", message: "Fee-bump inner transaction failed." },
+  txBadAuthExtra: { code: "SOROBAN_TX_FAILED", message: "Transaction carries unused signatures." },
+  txInternalError: { code: "SOROBAN_TX_FAILED", message: "The network hit an internal error. Please try again." },
+  txNotSupported: { code: "SOROBAN_TX_FAILED", message: "This transaction type is not supported by the network." },
+  txFrozenKeyAccessed: { code: "SOROBAN_TX_FAILED", message: "Transaction uses an account or asset that is frozen." },
 };
 
 /**

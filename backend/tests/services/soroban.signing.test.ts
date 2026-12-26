@@ -1,5 +1,16 @@
 import * as StellarSdk from "@stellar/stellar-sdk";
-import { SorobanService } from "../../src/services/soroban";
+
+// Read-your-writes markers live in Redis; keep the unit under test off the
+// network (a real client also stalls under the fake timers used below).
+jest.mock("../../src/services/sorobanCache", () => ({
+  ...jest.requireActual("../../src/services/sorobanCache"),
+  markPendingTransaction: jest.fn(async () => undefined),
+  clearPendingTransaction: jest.fn(async () => undefined),
+  bustContractCache: jest.fn(async () => undefined),
+}));
+
+import { SorobanService, invokedContractIds } from "../../src/services/soroban";
+import { bustContractCache } from "../../src/services/sorobanCache";
 import {
   SorobanRebuildRequiredError,
   SorobanSimulationError,
@@ -153,9 +164,9 @@ describe("SorobanService.submitSigned (issue #4)", () => {
 
   function failedSend(resultCode: "txSorobanInvalid" | "txTooLate" | "txBadSeq" | "txInsufficientBalance") {
     const result = new xdr.TransactionResult({
-      feeCharged: new xdr.Int64(0),
+      feeCharged: xdr.Int64.fromString("0"),
       result: xdr.TransactionResultResult[resultCode](),
-      ext: new xdr.TransactionResultExt(0),
+      ext: xdr.TransactionResultExt.v0(),
     });
     return sendResponse("ERROR", { errorResult: result });
   }
@@ -174,6 +185,27 @@ describe("SorobanService.submitSigned (issue #4)", () => {
 
     expect(result).toEqual({ hash: "f".repeat(64), ledger: 99, successful: true });
     expect((send.mock.calls[0][0] as StellarSdk.Transaction).toXDR()).toBe(signedXdr);
+  });
+
+  it("drops cached reads of the invoked contract once a write succeeds (read-your-writes)", async () => {
+    const contractId = "CBGLPMNSM4FWMIZ6FFBSRN7FNVCHCI2SLZNODA27LEOXFPLWNYEAEP3K";
+    const kp = StellarSdk.Keypair.random();
+    const tx = new StellarSdk.TransactionBuilder(new StellarSdk.Account(kp.publicKey(), "100"), {
+      fee: "100",
+      networkPassphrase: PASSPHRASE,
+    })
+      .addOperation(new StellarSdk.Contract(contractId).call("add_asset"))
+      .setTimeout(180)
+      .build();
+    tx.sign(kp);
+    expect(invokedContractIds(tx)).toEqual([contractId]);
+    expect(invokedContractIds(signedPayment().tx)).toEqual([]);
+
+    jest.spyOn(rpc.Server.prototype, "sendTransaction").mockResolvedValue(sendResponse("PENDING"));
+    jest.spyOn(rpc.Server.prototype, "getTransaction").mockResolvedValue(finalResponse(rpc.Api.GetTransactionStatus.SUCCESS));
+    (bustContractCache as jest.Mock).mockClear();
+    await new SorobanService().submitSigned({ signedXdr: tx.toXDR() });
+    expect(bustContractCache).toHaveBeenCalledWith(contractId);
   });
 
   it("polls getTransaction until the status is final", async () => {

@@ -96,7 +96,7 @@ describe("pending multisig transactions (#74)", () => {
     );
   });
 
-  it("ignores signatures from keys that are not account signers", async () => {
+  it("rejects signatures from keys that are not account signers (#414)", async () => {
     const { app } = setup();
     const tx = unsignedPayment();
     tx.sign(owner);
@@ -105,8 +105,8 @@ describe("pending multisig transactions (#74)", () => {
       .post("/api/v1/pending-txs")
       .set("x-test-sub", owner.publicKey())
       .send({ xdr: tx.toXDR() });
-    expect(res.body.collectedWeight).toBe(1);
-    expect(res.body.status).toBe("pending");
+    expect(res.status).toBe(400);
+    expect(res.body.error.code).toBe("UNKNOWN_SIGNER");
   });
 
   it("hides transactions from non-signers", async () => {

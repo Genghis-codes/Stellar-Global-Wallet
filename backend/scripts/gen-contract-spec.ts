@@ -53,7 +53,12 @@ const outputs: Array<[string, string]> = [
 
 let stale = false;
 for (const [file, content] of outputs) {
-  const current = fs.existsSync(file) ? fs.readFileSync(file, "utf-8") : "";
+  let current = "";
+  try {
+    current = fs.readFileSync(file, "utf-8");
+  } catch (err) {
+    if ((err as NodeJS.ErrnoException).code !== "ENOENT") throw err;
+  }
   if (current === content) continue;
   if (check) {
     console.error(`stale: ${path.relative(repo, file)}`);

@@ -2,6 +2,7 @@
   "name": "@globe-wallet/frontend",
   "version": "0.1.0",
   "private": true,
+  "license": "UNLICENSED",
   "description": "GlobeWallet web app (Next.js App Router).",
   "scripts": {
     "dev": "next dev",
@@ -43,6 +44,6 @@
     "vitest": "^5.1.2"
   },
   "engines": {
-    "node": ">=20.19"
+    "node": ">=22.19.0"
   }
 }

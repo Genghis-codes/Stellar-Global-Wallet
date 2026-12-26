@@ -10,7 +10,7 @@ backend issues an access/refresh token pair. Keys never leave the wallet.
 
 ## Requirements
 
-- Node.js 20.19+ (CI uses 22) and npm 10
+- Node.js 22.19+ (`.nvmrc`) and npm 10.9
 - The [Freighter](https://www.freighter.app/) browser extension, set to the
   same network as the backend (testnet by default)
 - A running backend (see below)

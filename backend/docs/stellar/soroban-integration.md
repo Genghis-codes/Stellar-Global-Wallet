@@ -89,14 +89,9 @@ below) — the live error text matched the expected format exactly.
 - `GET /api/v1/contract/wallet/:publicKey/assets` — public, unauthenticated,
   same trust level as the existing `GET /api/v1/account/*` routes: it's a
   read of public on-chain data, and costs nothing to call.
-- `POST /api/v1/contract/wallet/spend` — gated by `jwtAuth`, same as
-  `POST /api/v1/wallet/send`: it takes a secret key in the body and is a
-  fee-paying, state-changing call, so it sits behind the same boundary as
-  the existing fund-movement endpoint.
-
 - `POST /api/v1/contract/wallet/spend/build` and
   `POST /api/v1/contract/wallet/submit` — also gated by `jwtAuth`, and the
-  non-custodial way to record a spend: build simulates `record_spend` for a
+  only way to record a spend (the secret-key `POST /contract/wallet/spend` was removed): build simulates `record_spend` for a
   **public** key and returns the unsigned XDR, the user signs it in their own
   wallet, and submit sends it and polls to a final status. Neither accepts a
   secret key. See [client-signing.md](client-signing.md#soroban-auth-entries-simulation-and-rebuilds).
@@ -138,7 +133,7 @@ the error map to match.
 
 Deployed `globe-wallet` to testnet for end-to-end verification:
 
-- Contract ID: `CBGLPMNSM4FWMIZ6FFBSRN7FNVCHCI2SLZNODA27LEOXFPLWNYEAEP3K`
+- Contract ID: `CDCBI5HN3WKD72NRBO26GTGON4KMUA6CAWN5YXSR44YQUQ2J4XL7SIMH`
 - Demo user: `GBLIQBXTAF3O3YINCRDR5O7H47QHHW5GFOYN4HAD6IKOSWD4LWKWWPHP`
   (whitelisted for `XLM`, 10,000,000-stroop daily limit)
 
@@ -146,6 +141,8 @@ This is the same contract ID committed to `.env.example`, so it's live for
 review right now.
 
 ```
+# Recorded before the secret-key /contract/wallet/spend route was removed (Dec 2026).
+# Today the same check is /contract/wallet/spend/build -> sign locally -> /contract/wallet/submit.
 $ curl -s "http://localhost:4000/api/v1/contract/wallet/GBLIQ.../assets"
 {"assets":[{"code":"XLM","issuer":null}]}
 

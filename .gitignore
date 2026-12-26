@@ -20,3 +20,7 @@ CHANGES.md
 changes.md
 ISSUE-CHANGES.md
 PR-NOTES.md
+
+# Locally generated keys/certificates. Never commit.
+.auth-keys/
+*.pem

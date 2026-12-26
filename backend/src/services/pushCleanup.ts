@@ -1,17 +1,15 @@
 /**
  * Push notification cleanup worker (#124).
  *
- * Runs periodically to:
+ * Runs hourly (started from index.ts) to:
  *   - Prune expired Expo tokens (based on expires_at)
  *   - Process Expo push receipts (stored ticket ids) and prune tokens whose
  *     receipt reports DeviceNotRegistered
- *
- * Start this worker in index.ts alongside startPaymentNotifier().
  */
 
-import { pool } from "../db";
-import { getValidDevicesForAccount, pruneInvalidTokens } from "./deviceRegistry";
-import { sendPush, fetchExpoReceipts, EXPO_RECEIPT_BATCH, ExpoReceipt } from "./pushSender";
+import { pool, withServiceRole } from "../db";
+import { pruneInvalidTokens } from "./deviceRegistry";
+import { fetchExpoReceipts, EXPO_RECEIPT_BATCH, ExpoReceipt } from "./pushSender";
 import { metrics } from "./metrics";
 
 const CLEANUP_INTERVAL_MS = 60 * 60 * 1000; // Every hour
@@ -21,26 +19,31 @@ const RECEIPT_MIN_AGE_MINUTES = 15;
 const RECEIPT_MAX_AGE_HOURS = 24;
 
 /**
- * Starts the push notification cleanup worker. This function never returns
- * (it loops forever, sleeping between runs). Call it once at startup
- * from index.ts.
+ * Starts the push cleanup worker: one run now, then every hour. Returns a
+ * stop function for graceful shutdown. Runs under the background service
+ * role because devices/push_tickets are RLS-protected.
  */
-export async function startPushCleanupWorker(): Promise<void> {
+export function startPushCleanupWorker(intervalMs: number = CLEANUP_INTERVAL_MS): () => void {
   console.log("[push-cleanup] starting");
-
-  // eslint-disable-next-line no-constant-condition
-  while (true) {
+  let running = false;
+  const tick = async () => {
+    if (running) return;
+    running = true;
     try {
-      await runCleanup();
+      await withServiceRole(() => runCleanup(), { jobName: "pushCleanup" });
     } catch (err) {
       console.error("[push-cleanup] error during cleanup", (err as Error).message);
+    } finally {
+      running = false;
     }
-    await sleep(CLEANUP_INTERVAL_MS);
-  }
+  };
+  void tick();
+  const timer = setInterval(() => void tick(), intervalMs);
+  timer.unref?.();
+  return () => clearInterval(timer);
 }
 
 async function runCleanup(): Promise<void> {
-  // Prune expired tokens
   const expired = await pruneExpiredTokens();
   console.log(`[push-cleanup] pruned ${expired} expired token(s)`);
 
@@ -131,53 +134,4 @@ async function pruneExpiredTokens(): Promise<number> {
     metrics.pushTokensExpired.inc({ platform: "expo" }, count);
   }
   return count;
-}
-
-/**
- * Process a batch of devices to check for invalid tokens.
- * This would integrate with Expo's receipt system if we stored them.
- */
-export async function processReceiptsForDevices(
-  devices: Array<{ id: string; account: string; token: string; platform: string }>
-): Promise<{ pruned: string[]; failed: string[] }> {
-  const pruned: string[] = [];
-  const failed: string[] = [];
-
-  for (const device of devices) {
-    if (device.platform !== "expo") continue;
-
-    // Simulate a delivery check
-    try {
-      const deviceObj = {
-        id: device.id,
-        account: device.account,
-        platform: device.platform as "expo",
-        token: device.token,
-        locale: "en",
-        createdAt: new Date(),
-        lastSeenAt: new Date(),
-        expiresAt: null,
-      };
-
-      // Send a minimal "ping" notification
-      const result = await sendPush(deviceObj, {
-        title: "Ping",
-        body: "Verify this device still receives notifications",
-      });
-
-      if (!result.success) {
-        failed.push(device.token);
-        if (result.pruned) pruned.push(...result.pruned);
-      }
-    } catch (err) {
-      console.error(`[push-cleanup] error checking device ${device.id}`, (err as Error).message);
-      failed.push(device.token);
-    }
-  }
-
-  return { pruned, failed };
-}
-
-function sleep(ms: number): Promise<void> {
-  return new Promise((resolve) => setTimeout(resolve, ms));
 }

@@ -274,7 +274,9 @@ export function startUpgradeWatcher(): () => void {
     console.warn("[upgrade-watcher] GLOBE_WALLET_CONTRACT_ID not set, watcher disabled");
     return () => undefined;
   }
-  const server = new StellarSdk.rpc.Server(config.SOROBAN_RPC_URL);
+  const server = new StellarSdk.rpc.Server(config.SOROBAN_RPC_URL, {
+    allowHttp: config.SOROBAN_RPC_URL.startsWith("http://"),
+  });
   const watcher = new UpgradeWatcher({
     contractId,
     alert: createOpsAlertSink(),

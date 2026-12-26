@@ -27,6 +27,10 @@ on:
 permissions:
   contents: read
 
+concurrency:
+  group: ${{ github.workflow }}-${{ github.event.pull_request.number || github.ref }}
+  cancel-in-progress: ${{ github.event_name == 'pull_request' }}
+
 jobs:
   bindings:
     name: Generate & verify TypeScript bindings
@@ -41,11 +45,8 @@ jobs:
           # Stellar CLI >= 25 builds for wasm32v1-none.
           targets: wasm32v1-none, wasm32-unknown-unknown
 
-      - name: Install system libraries
-        run: sudo apt-get update && sudo apt-get install -y libdbus-1-dev libudev-dev pkg-config
-
-      - name: Install Stellar CLI
-        run: cargo install --locked stellar-cli --version 30.1.0
+      - name: Install stellar-cli
+        uses: ./.github/actions/setup-stellar-cli
 
       - name: Generate bindings
         run: bash contract/scripts/bindings.sh
@@ -61,7 +62,7 @@ jobs:
       - name: Setup Node.js
         uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
         with:
-          node-version: 22
+          node-version-file: .nvmrc
           cache: npm
 
       - name: Install dependencies
@@ -91,11 +92,8 @@ jobs:
       - name: Install Rust toolchain
         uses: dtolnay/rust-toolchain@e3de266d830a87de7ef0d2a8fd0427848d6e58f1 # stable
 
-      - name: Install system libraries
-        run: sudo apt-get update && sudo apt-get install -y libdbus-1-dev libudev-dev pkg-config
-
-      - name: Install Stellar CLI
-        run: cargo install --locked stellar-cli --version 30.1.0
+      - name: Install stellar-cli
+        uses: ./.github/actions/setup-stellar-cli
 
       - name: Compare bindings with deployed wasm
         run: bash contract/scripts/check-deployed-bindings.sh ${{ matrix.network }}

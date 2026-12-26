@@ -10,12 +10,16 @@ function fakeAccountResponse(publicKey: string, sequence: string, dataAttr?: Rec
   return account;
 }
 
-describe("StellarService.sendPayment SEP-29 memo check (issue #6)", () => {
+describe("StellarService.buildPayment SEP-29 memo check (issue #6)", () => {
+  beforeEach(() => {
+    jest.spyOn(StellarSdk.Horizon.Server.prototype, "fetchBaseFee").mockResolvedValue(100);
+  });
+
   afterEach(() => {
     jest.restoreAllMocks();
   });
 
-  it("allows send when destination does not require a memo", async () => {
+  it("builds when destination does not require a memo", async () => {
     const sourceKeypair = StellarSdk.Keypair.random();
     const destination = StellarSdk.Keypair.random().publicKey();
 
@@ -23,21 +27,15 @@ describe("StellarService.sendPayment SEP-29 memo check (issue #6)", () => {
       .spyOn(StellarSdk.Horizon.Server.prototype, "loadAccount")
       .mockImplementation(async (publicKey: string) => fakeAccountResponse(publicKey, "100"));
 
-    jest
-      .spyOn(StellarSdk.Horizon.Server.prototype, "submitTransaction")
-      .mockImplementation(async () => {
-        return { hash: "hash", successful: true } as unknown as StellarSdk.Horizon.HorizonApi.SubmitTransactionResponse;
-      });
-
     const stellar = new StellarService();
 
-    const result = await stellar.sendPayment({
-      sourceSecretKey: sourceKeypair.secret(),
+    const result = await stellar.buildPayment({
+      sourcePublicKey: sourceKeypair.publicKey(),
       destinationPublicKey: destination,
       amount: "10",
     });
 
-    expect(result.successful).toBe(true);
+    expect(result.xdr).toEqual(expect.any(String));
   });
 
   it("throws MemoRequiredError when destination requires memo but none is provided", async () => {
@@ -61,8 +59,8 @@ describe("StellarService.sendPayment SEP-29 memo check (issue #6)", () => {
 
     const stellar = new StellarService();
 
-    const promise = stellar.sendPayment({
-      sourceSecretKey: sourceKeypair.secret(),
+    const promise = stellar.buildPayment({
+      sourcePublicKey: sourceKeypair.publicKey(),
       destinationPublicKey: destination,
       amount: "10",
     });
@@ -75,7 +73,7 @@ describe("StellarService.sendPayment SEP-29 memo check (issue #6)", () => {
     await expect(promise).rejects.toThrow(/requires a memo/);
   });
 
-  it("allows send when destination requires memo and one is provided", async () => {
+  it("builds when destination requires memo and one is provided", async () => {
     const sourceKeypair = StellarSdk.Keypair.random();
     const destination = StellarSdk.Keypair.random().publicKey();
 
@@ -90,22 +88,16 @@ describe("StellarService.sendPayment SEP-29 memo check (issue #6)", () => {
         return fakeAccountResponse(publicKey, "100");
       });
 
-    jest
-      .spyOn(StellarSdk.Horizon.Server.prototype, "submitTransaction")
-      .mockImplementation(async () => {
-        return { hash: "hash", successful: true } as unknown as StellarSdk.Horizon.HorizonApi.SubmitTransactionResponse;
-      });
-
     const stellar = new StellarService();
 
-    const result = await stellar.sendPayment({
-      sourceSecretKey: sourceKeypair.secret(),
+    const result = await stellar.buildPayment({
+      sourcePublicKey: sourceKeypair.publicKey(),
       destinationPublicKey: destination,
       amount: "10",
       memo: "deposit-ref-123",
     });
 
-    expect(result.successful).toBe(true);
+    expect(result.xdr).toEqual(expect.any(String));
   });
 
   it("does not check memo when destination account does not exist", async () => {
@@ -122,21 +114,15 @@ describe("StellarService.sendPayment SEP-29 memo check (issue #6)", () => {
         return fakeAccountResponse(publicKey, "100");
       });
 
-    jest
-      .spyOn(StellarSdk.Horizon.Server.prototype, "submitTransaction")
-      .mockImplementation(async () => {
-        return { hash: "hash", successful: true } as unknown as StellarSdk.Horizon.HorizonApi.SubmitTransactionResponse;
-      });
-
     const stellar = new StellarService();
 
-    const result = await stellar.sendPayment({
-      sourceSecretKey: sourceKeypair.secret(),
+    const result = await stellar.buildPayment({
+      sourcePublicKey: sourceKeypair.publicKey(),
       destinationPublicKey: destination,
       amount: "10",
     });
 
-    expect(result.successful).toBe(true);
+    expect(result.xdr).toEqual(expect.any(String));
   });
 
   it("destinationRequiresMemo returns true when SEP-29 data entry is set", async () => {

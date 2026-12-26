@@ -4,7 +4,14 @@ members = [
     "contracts/globe-wallet",
     "contracts/token-wrapper",
     "contracts/passkey-account",
+    "contracts/smart-account",
+    "contracts/account-factory",
 ]
+
+# SGW is proprietary (see /LICENSE); no crate is published.
+[workspace.package]
+license-file = "../LICENSE"
+publish = false
 
 [workspace.dependencies]
 # NOTE: do not add `features = ["testutils"]` here — each contract already

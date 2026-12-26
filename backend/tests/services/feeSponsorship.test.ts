@@ -35,11 +35,16 @@ function fakeTx(ops = 1): StellarSdk.Transaction {
   return { operations: Array(ops).fill({}) } as unknown as StellarSdk.Transaction;
 }
 
-/** Pool double that replays a fixed sequence of query responses. */
+/**
+ * Pool double that replays a fixed sequence of query responses. The
+ * fire-and-forget abuse-row prune does not consume one (it runs between the
+ * abuse count and the budget reads).
+ */
 function makeDb(...responses: Array<{ rows: unknown[] }>): typeof import("../../src/db").pool {
   let idx = 0;
   return {
-    query: jest.fn().mockImplementation(() => {
+    query: jest.fn().mockImplementation((sql: string) => {
+      if (/DELETE FROM fee_sponsorship_abuse/.test(sql)) return Promise.resolve({ rows: [] });
       const r = responses[idx] ?? { rows: [] };
       idx++;
       return Promise.resolve(r);

@@ -1,3 +1,5 @@
+import { MuxedAccount, StrKey } from "@stellar/stellar-sdk";
+
 /** Largest muxed account ID: muxed IDs are uint64 (SEP-0023). */
 export const MAX_MUXED_ID = 18446744073709551615n;
 
@@ -20,64 +22,15 @@ export function isValidMuxedId(value: unknown): boolean {
 }
 
 /**
- * Extract the muxed sub-account ID from a SEP-0023 M-address.
- *
- * M-addresses are StrKey-encoded with version byte 12 (MUXED_ACCOUNT),
- * followed by a 32-byte ed25519 public key and an 8-byte big-endian uint64
- * sub-account ID. Returns `null` for malformed or non-M addresses.
+ * Extract the muxed sub-account ID from a SEP-0023 M-address. Decoding and
+ * checksum verification are delegated to the Stellar SDK's StrKey codec.
+ * Returns `null` for malformed or non-M addresses.
  */
 export function parseMuxedAddress(address: unknown): bigint | null {
-  if (typeof address !== "string" || !address.startsWith("M")) return null;
-  // Base32 alphabet used by StrKey (RFC 4648, no padding).
-  if (!/^[A-Z2-7]+$/.test(address)) return null;
-  // M-addresses are 69 characters: 1 version byte + 32 key + 8 id = 41 bytes,
-  // base32-encoded without padding (ceil(41 * 8 / 5) = 66 chars) plus CRC16.
-  if (address.length !== 69) return null;
-
-  const decoded = decodeBase32(address);
-  if (!decoded || decoded.length !== 43) return null;
-
-  const version = decoded[0];
-  if (version !== 12) return null;
-
-  const payload = decoded.subarray(0, 41);
-  const checksum = decoded.subarray(41, 43);
-  if (!verifyCrc16(payload, checksum)) return null;
-
-  let id = 0n;
-  for (let i = 33; i < 41; i++) {
-    id = (id << 8n) | BigInt(payload[i]);
+  if (typeof address !== "string" || !StrKey.isValidMed25519PublicKey(address)) return null;
+  try {
+    return BigInt(MuxedAccount.fromAddress(address, "0").id());
+  } catch {
+    return null;
   }
-  return id;
-}
-
-const BASE32_ALPHABET = "ABCDEFGHIJKLMNOPQRSTUVWXYZ234567";
-
-function decodeBase32(input: string): Uint8Array | null {
-  let bits = 0;
-  let value = 0;
-  const bytes: number[] = [];
-  for (const char of input) {
-    const idx = BASE32_ALPHABET.indexOf(char);
-    if (idx === -1) return null;
-    value = (value << 5) | idx;
-    bits += 5;
-    if (bits >= 8) {
-      bits -= 8;
-      bytes.push((value >>> bits) & 0xff);
-    }
-  }
-  return Uint8Array.from(bytes);
-}
-
-function verifyCrc16(payload: Uint8Array, checksum: Uint8Array): boolean {
-  let crc = 0x0000;
-  for (const byte of payload) {
-    crc ^= byte << 8;
-    for (let i = 0; i < 8; i++) {
-      crc = crc & 0x8000 ? ((crc << 1) ^ 0x1021) & 0xffff : (crc << 1) & 0xffff;
-    }
-  }
-  const expected = (checksum[0] << 8) | checksum[1];
-  return crc === expected;
 }

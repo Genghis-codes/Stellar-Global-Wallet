@@ -58,10 +58,7 @@ jest.mock("../../src/services/sorobanCache", () => ({
   setCachedSimulate: jest.fn(async () => undefined),
   markPendingTransaction: jest.fn(async () => undefined),
   clearPendingTransaction: jest.fn(async () => undefined),
-}));
-
-jest.mock("../../src/services/sessionStore", () => ({
-  sessionStore: { isSessionRevoked: jest.fn(async () => false) },
+  bustContractCache: jest.fn(async () => undefined),
 }));
 
 import { createApp } from "../../src/app";
@@ -72,7 +69,6 @@ import {
   BuiltTransactionRegistry,
   InMemoryBuiltTransactionStore,
 } from "../../src/services/builtTransactions";
-import { InProcessAccountLock } from "../../src/services/locks/accountLock";
 import { generateAccessToken } from "../../src/utils/jwt";
 import { E2eArtifactRecorder, redactSecrets } from "../e2e/helpers/e2eArtifacts";
 
@@ -336,17 +332,16 @@ function startLocalFakeStellarNode(state: FakeLedgerState, fallbackAccount: stri
           const txResult = new StellarSdk.xdr.TransactionResult({
             feeCharged: StellarSdk.xdr.Int64.fromString("100"),
             result: StellarSdk.xdr.TransactionResultResult.txSuccess([]),
-            ext: new StellarSdk.xdr.TransactionResultExt(0),
+            ext: StellarSdk.xdr.TransactionResultExt.v0(),
           });
-          const txMeta = new StellarSdk.xdr.TransactionMeta(
-            3,
+          const txMeta = StellarSdk.xdr.TransactionMeta.v3(
             new StellarSdk.xdr.TransactionMetaV3({
-              ext: new StellarSdk.xdr.ExtensionPoint(0),
+              ext: StellarSdk.xdr.ExtensionPoint.v0(),
               txChangesBefore: [],
               operations: [],
               txChangesAfter: [],
               sorobanMeta: new StellarSdk.xdr.SorobanTransactionMeta({
-                ext: new StellarSdk.xdr.SorobanTransactionMetaExt(0),
+                ext: StellarSdk.xdr.SorobanTransactionMetaExt.v0(),
                 events: [],
                 returnValue: StellarSdk.xdr.ScVal.scvVoid(),
                 diagnosticEvents: [],
@@ -430,7 +425,7 @@ describe("Hermetic E2E harness (loopback Horizon/RPC + real Express + @globe-wal
       new InMemoryBuiltTransactionStore(),
       PASSPHRASE
     );
-    const stellar = new StellarService(new InProcessAccountLock(), builtTxs, {
+    const stellar = new StellarService(builtTxs, {
       horizonUrl: fakeNode.horizonUrl,
       networkPassphrase: PASSPHRASE,
     });

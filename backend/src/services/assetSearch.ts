@@ -80,7 +80,9 @@ function horizonUnavailable(): HorizonError {
 }
 
 function defaultDeps(): Omit<AssetSearchDeps, "metadata"> {
-  const horizon = new StellarSdk.Horizon.Server(config.HORIZON_URL);
+  const horizon = new StellarSdk.Horizon.Server(config.HORIZON_URL, {
+    allowHttp: config.HORIZON_URL.startsWith("http://"),
+  });
   return {
     fetchAssetsPage: async ({ code, limit, cursor }) => {
       try {

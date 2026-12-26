@@ -111,7 +111,7 @@ describe("design note indexes (#476)", () => {
     expect(backendIndex).toMatch(/\]\(\.\/257-unified-cache\.md\).*Partially implemented/);
     expect(backendIndex).toMatch(/\]\(\.\/259-anchor-integration\.md\).*Proposed/);
 
-    const escapeDot = (name: string) => name.replace(/\./g, "\\.");
+    const escapeDot = (name: string) => name.replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
     for (const implemented of [
       "record_spend_boundary.md",
       "smart-accounts.md",

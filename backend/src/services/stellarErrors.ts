@@ -196,7 +196,9 @@ export class DestinationTrustlineError extends AppError {
  */
 export const HORIZON_RESULT_CODE_MESSAGES: Record<string, string> = {
   // Transaction-level result codes (TransactionResultCode)
+  tx_failed: "The transaction couldn't be completed. Please try again.",
   tx_fee_bump_inner_failed: "The transaction couldn't be completed. Please try again.",
+  tx_frozen_key_accessed: "This transaction uses an account or asset that is frozen.",
   tx_too_early: "This request isn't valid yet. Please try again in a moment.",
   tx_too_late: "This request took too long and expired. Please try again.",
   tx_missing_operation: "The payment details were incomplete. Please try again.",

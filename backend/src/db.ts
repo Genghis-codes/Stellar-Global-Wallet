@@ -15,7 +15,14 @@ import { ensureActivityFeedTable } from "./services/activityFeed";
 import { runMigrations } from "./migrations/runner";
 
 const POOL_MAX_CLIENTS = config.NODE_ENV === "production" ? 20 : 10;
-const SLOW_QUERY_THRESHOLD_MS = 200;
+const DEFAULT_SLOW_QUERY_THRESHOLD_MS = 200;
+
+/** Slow-query log threshold (#219); override with SLOW_QUERY_THRESHOLD_MS. */
+function slowQueryThresholdMs(): number {
+  const raw = Number(process.env.SLOW_QUERY_THRESHOLD_MS);
+  return Number.isFinite(raw) && raw >= 0 ? raw : DEFAULT_SLOW_QUERY_THRESHOLD_MS;
+}
+const SLOW_QUERY_THRESHOLD_MS = slowQueryThresholdMs();
 
 export { getCurrentRlsContext, RlsExecutionContext, runWithRequestAccount };
 
@@ -46,6 +53,7 @@ export const USER_SCOPED_RLS_TABLES = [
   { table: "sessions", ownerColumn: "account" },
   { table: "idempotency_keys", ownerColumn: "source_public_key" },
   { table: "pending_txs", ownerColumn: "account" },
+  { table: "contacts", ownerColumn: "account" },
 ] as const;
 
 export type UserScopedTableName = (typeof USER_SCOPED_RLS_TABLES)[number]["table"];
@@ -322,6 +330,29 @@ export function createRlsAwarePool(backingPool: TransactionalPool): Pool {
 
 export const pool: Pool = createRlsAwarePool(rawPool);
 
+/** Pool gauge values for metrics/health endpoints (#219). */
+export interface PoolMetrics {
+  total: number;
+  idle: number;
+  waiting: number;
+}
+
+export function getPoolMetrics(): PoolMetrics {
+  return {
+    total: rawPool.totalCount,
+    idle: rawPool.idleCount,
+    waiting: rawPool.waitingCount,
+  };
+}
+
+/** Runs a query through the RLS-aware pool (slow queries are logged). */
+export function query<R extends QueryResultRow = any>(
+  queryText: string,
+  values?: any[]
+): Promise<QueryResult<R>> {
+  return pool.query<R>(queryText, values);
+}
+
 /**
  * Enables and forces PostgreSQL Row-Level Security on every user-scoped table,
  * provisions least-privilege `NOBYPASSRLS` roles when permitted by the server,
@@ -362,6 +393,9 @@ export async function ensureRlsPolicies(db: Queryable = rawPool): Promise<void> 
           sessions,
           user_preferences
         TO ${RLS_APP_ROLE};
+        IF to_regclass('public.contacts') IS NOT NULL THEN
+          GRANT SELECT, INSERT, UPDATE, DELETE ON contacts TO ${RLS_APP_ROLE};
+        END IF;
         GRANT USAGE, SELECT ON ALL SEQUENCES IN SCHEMA public TO ${RLS_APP_ROLE};
       END IF;
 
@@ -376,6 +410,9 @@ export async function ensureRlsPolicies(db: Queryable = rawPool): Promise<void> 
           sessions,
           user_preferences
         TO ${RLS_SERVICE_ROLE};
+        IF to_regclass('public.contacts') IS NOT NULL THEN
+          GRANT SELECT, INSERT, UPDATE, DELETE ON contacts TO ${RLS_SERVICE_ROLE};
+        END IF;
         GRANT USAGE, SELECT ON ALL SEQUENCES IN SCHEMA public TO ${RLS_SERVICE_ROLE};
       END IF;
     EXCEPTION
@@ -386,6 +423,10 @@ export async function ensureRlsPolicies(db: Queryable = rawPool): Promise<void> 
   `);
 
   for (const { table, ownerColumn } of USER_SCOPED_RLS_TABLES) {
+    // Tables created by SQL migrations may be absent on a database that
+    // was bootstrapped without them (tests passing their own pool).
+    const exists = await db.query<{ t: string | null }>("SELECT to_regclass($1) AS t", [`public.${table}`]);
+    if (exists?.rows?.[0] && !exists.rows[0].t) continue;
     const isolationPolicy = `${table}_account_isolation`;
     const servicePolicy = `${table}_service_bypass`;
 
@@ -483,7 +524,7 @@ export async function ensureAuditTable(db: Queryable = rawPool) {
   await ensureFeeSponsorshipTable(db as Pool);
 
   // #79 — activity feed events and cursor table.
-  await ensureActivityFeedTable();
+  await ensureActivityFeedTable(db);
 
   // #282 — Postgres row-level security policies across all user-scoped tables.
   await ensureRlsPolicies(db);
@@ -571,91 +612,136 @@ const AUDIT_LOG_RETENTION_DAYS = Number(process.env.AUDIT_LOG_RETENTION_DAYS ?? 
 const SESSION_RETENTION_DAYS = Number(process.env.SESSION_RETENTION_DAYS ?? 30);
 const DEVICE_RETENTION_DAYS = Number(process.env.DEVICE_RETENTION_DAYS ?? 180);
 
-/** Tables that hold personal data keyed by an account column. */
-const ACCOUNT_SCOPED_TABLES: ReadonlyArray<{ table: string; column: string }> = [
-  { table: "verified_emails", column: "account" },
+/**
+ * Tables that hold personal data keyed by an account column (GDPR/CCPA
+ * access and erasure). `omit` columns are credentials or hashes that are
+ * never exported. audit_log is deliberately absent: it is a tamper-evident
+ * security record kept under legitimate interest and expires by retention.
+ */
+const ACCOUNT_SCOPED_TABLES: ReadonlyArray<{ table: string; column: string; omit?: readonly string[] }> = [
+  { table: "verified_emails", column: "account", omit: ["token"] },
   { table: "devices", column: "account" },
-  { table: "preferences", column: "account" },
-  { table: "sessions", column: "account" },
-  { table: "activity_feed", column: "account" },
+  { table: "user_preferences", column: "account" },
+  { table: "sessions", column: "account", omit: ["refresh_hash", "ip_hash"] },
+  { table: "pending_txs", column: "account" },
+  { table: "idempotency_keys", column: "source_public_key" },
+  { table: "contacts", column: "account" },
+  { table: "keypair_audit_log", column: "public_key", omit: ["api_key_hash"] },
 ];
 
+async function tableExists(db: Queryable, table: string): Promise<boolean> {
+  const { rows } = await db.query<{ t: string | null }>("SELECT to_regclass($1) AS t", [`public.${table}`]);
+  return Boolean(rows[0]?.t);
+}
+
 /**
- * Purge personal data that has exceeded its retention window.
+ * Purge personal data that has exceeded its retention window. Runs as the
+ * service role (RLS lets background jobs see every account's rows).
  * Returns the number of rows removed per table for observability.
  */
-export async function runRetentionJobs(db: Pool = pool): Promise<Record<string, number>> {
-  const removed: Record<string, number> = {};
-
-  const audit = await db.query(
-    `DELETE FROM keypair_audit_log
-       WHERE issued_at < NOW() - ($1 || ' days')::interval`,
-    [AUDIT_LOG_RETENTION_DAYS],
+export async function runRetentionJobs(db: TransactionalPool = rawPool): Promise<Record<string, number>> {
+  return withServiceRole(
+    async (tx) => {
+      const removed: Record<string, number> = {};
+      const purge = async (name: string, sql: string, days: number) => {
+        if (!(await tableExists(tx, name))) return;
+        const res = await tx.query(sql, [days]);
+        removed[name] = res.rowCount ?? 0;
+      };
+      await purge(
+        "keypair_audit_log",
+        `DELETE FROM keypair_audit_log WHERE issued_at < NOW() - make_interval(days => $1::int)`,
+        AUDIT_LOG_RETENTION_DAYS
+      );
+      await purge(
+        "sessions",
+        `DELETE FROM sessions
+           WHERE (revoked_at IS NOT NULL AND revoked_at < NOW() - make_interval(days => $1::int))
+              OR last_used_at < NOW() - make_interval(days => $1::int)`,
+        SESSION_RETENTION_DAYS
+      );
+      await purge(
+        "devices",
+        `DELETE FROM devices WHERE last_seen_at < NOW() - make_interval(days => $1::int)`,
+        DEVICE_RETENTION_DAYS
+      );
+      return removed;
+    },
+    { jobName: "retention", db }
   );
-  removed.keypair_audit_log = audit.rowCount ?? 0;
+}
 
-  const sessions = await db.query(
-    `DELETE FROM sessions
-       WHERE revoked_at IS NOT NULL
-         AND revoked_at < NOW() - ($1 || ' days')::interval`,
-    [SESSION_RETENTION_DAYS],
-  );
-  removed.sessions = sessions.rowCount ?? 0;
-
-  const devices = await db.query(
-    `DELETE FROM devices
-       WHERE last_seen_at < NOW() - ($1 || ' days')::interval`,
-    [DEVICE_RETENTION_DAYS],
-  );
-  removed.devices = devices.rowCount ?? 0;
-
-  return removed;
+/** Run the retention jobs now and then every `intervalMs` (default daily). Returns a stop function. */
+export function startRetentionWorker(intervalMs = 24 * 60 * 60 * 1000): () => void {
+  const tick = () => {
+    runRetentionJobs()
+      .then(async (removed) => {
+        // audit_log is hash-chained: anonymise old rows instead of deleting them.
+        const { purgeExpiredAuditLog } = await import("./services/auditLog");
+        removed.audit_log_anonymised = await purgeExpiredAuditLog(AUDIT_LOG_RETENTION_DAYS);
+        return removed;
+      })
+      .then((removed) => console.log("[retention] purged", JSON.stringify(removed)))
+      .catch((err: Error) => console.error("[retention] failed", err.message));
+  };
+  tick();
+  const timer = setInterval(tick, intervalMs);
+  timer.unref();
+  return () => clearInterval(timer);
 }
 
 /**
  * Export every stored personal-data row for an account so the user can
- * retrieve a copy of their data (GDPR/CCPA access request).
+ * retrieve a copy of their data (GDPR art. 15 / CCPA access request). Runs
+ * under the account's own RLS context, so it can only ever read that account.
  */
 export async function exportUserData(
   account: string,
-  db: Pool = pool,
+  db: TransactionalPool = rawPool,
 ): Promise<Record<string, unknown[]>> {
-  const result: Record<string, unknown[]> = {};
-  for (const { table, column } of ACCOUNT_SCOPED_TABLES) {
-    const rows = await db.query(
-      `SELECT * FROM ${table} WHERE ${column} = $1`,
-      [account],
-    );
-    result[table] = rows.rows;
-  }
-  return result;
+  return withAccountContext(
+    account,
+    async (tx) => {
+      const result: Record<string, unknown[]> = {};
+      for (const { table, column, omit = [] } of ACCOUNT_SCOPED_TABLES) {
+        if (!(await tableExists(tx, table))) continue;
+        // Table and column names are compile-time constants above.
+        const { rows } = await tx.query<Record<string, unknown>>(
+          `SELECT * FROM ${table} WHERE ${column} = $1`,
+          [account],
+        );
+        result[table] = rows.map((row) => {
+          const copy = { ...row };
+          for (const key of omit) delete copy[key];
+          return copy;
+        });
+      }
+      return result;
+    },
+    db,
+  );
 }
 
 /**
- * Delete every stored personal-data row for an account (right to erasure).
- * Runs in a single transaction so a partial failure leaves no orphaned data.
+ * Delete every stored personal-data row for an account (GDPR art. 17).
+ * One transaction under the account's RLS context: a failure leaves no
+ * partial erasure, and it can never touch another account's rows.
  */
 export async function deleteUserData(
   account: string,
-  db: Pool = pool,
+  db: TransactionalPool = rawPool,
 ): Promise<Record<string, number>> {
-  const client = await db.connect();
-  const removed: Record<string, number> = {};
-  try {
-    await client.query("BEGIN");
-    for (const { table, column } of ACCOUNT_SCOPED_TABLES) {
-      const res = await client.query(
-        `DELETE FROM ${table} WHERE ${column} = $1`,
-        [account],
-      );
-      removed[table] = res.rowCount ?? 0;
-    }
-    await client.query("COMMIT");
-  } catch (err) {
-    await client.query("ROLLBACK");
-    throw err;
-  } finally {
-    client.release();
-  }
-  return removed;
+  return withAccountContext(
+    account,
+    async (tx) => {
+      const removed: Record<string, number> = {};
+      for (const { table, column } of ACCOUNT_SCOPED_TABLES) {
+        if (!(await tableExists(tx, table))) continue;
+        const res = await tx.query(`DELETE FROM ${table} WHERE ${column} = $1`, [account]);
+        removed[table] = res.rowCount ?? 0;
+      }
+      return removed;
+    },
+    db,
+  );
 }

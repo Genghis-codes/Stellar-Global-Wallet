@@ -36,7 +36,7 @@ flowchart LR
 | `horizon` | `18000` | `stellar:8000` | Stellar Horizon |
 | `soroban_rpc` | `18001` | `stellar:8000` | Soroban JSON-RPC |
 | `postgres` | `15432` | `postgres:5432` | PostgreSQL (idempotency, sessions, pending txs, audit log) |
-| `redis` | `16379` | `redis:6379` | Redis (`RedisAccountLock`, sessions, Soroban read cache) |
+| `redis` | `16379` | `redis:6379` | Redis (sessions, refresh tokens, Soroban read cache) |
 
 ---
 
@@ -59,7 +59,7 @@ Every chaos scenario asserts all of the following universal pass criteria via [`
 | **Soroban RPC** | Slow ledger close (poll deadline) | `/contract/wallet/submit` calls `sendTransaction` strictly **once** and returns `202 { hash, status: "pending" }`. |
 | **Postgres** | Partition & TCP RST | Idempotent `/wallet/submit` fails **before** calling Horizon (`horizonSubmitCount === 0`); `/api/v1/health/details` returns `200` (`status: "degraded"`, `checks.postgres.ok: false`). |
 | **Postgres** | High latency (`> 1500ms`) | Health check enforces `HEALTH_CHECK_TIMEOUT_MS` and reports `checks.postgres.error: "TimeoutError"` without hanging. |
-| **Redis** | Partition (`enabled=false`) | `RedisAccountLock` fails **closed** with `503 LOCK_UNAVAILABLE` (`retryable: true`) — callback never executes unlocked; `/api/v1/health/details` reports `degraded` when `LOCK_BACKEND=redis`. |
+| **Redis** | Partition (`enabled=false`) | `/api/v1/health/details` reports `degraded` (`checks.redis.ok: false`) when `LOCK_BACKEND=redis`; authenticated requests get `503 SERVICE_UNAVAILABLE` (retryable) instead of a 401 while the session store is unreachable. |
 | **Redis** | Silent TCP blackhole (`timeout`) | Health check bounds wait and reports `checks.redis.ok: false` within timeout deadline. |
 
 ---

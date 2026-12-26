@@ -1,7 +1,7 @@
 {
   "info": {
     "name": "Stellar Global Wallet",
-    "description": "Postman collection for the Stellar Global Wallet backend API.\n\nDerived from docs/openapi.yaml. Import this file into Postman, set the `baseUrl` collection variable (defaults to http://localhost:4000) and run the `Auth / Login` request first — its test script stores the bearer token in the `token` collection variable, which every other request uses.\n\nNo secrets are stored in this file; supply credentials via the `email`/`password` collection variables or your Postman environment.",
+    "description": "Postman collection for the Stellar Global Wallet backend API.\n\nDerived from backend/openapi.yaml. Import this file into Postman, set the `baseUrl` collection variable (defaults to http://localhost:4000) and run the `Auth / Login` request first — its test script stores the bearer token in the `token` collection variable, which every other request uses.\n\nNo secrets are stored in this file; supply credentials via the `email`/`password` collection variables or your Postman environment.",
     "schema": "https://schema.getpostman.com/json/collection/v2.1.0/collection.json"
   },
   "variable": [

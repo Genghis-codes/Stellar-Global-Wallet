@@ -12,6 +12,7 @@ import { createTransactionsRouter } from "./routes/transactions";
 import { createPriceRouter } from "./routes/price";
 import { createAssetsRouter } from "./routes/assets";
 import { authRouter } from "./routes/auth";
+import { createSessionsRouter } from "./routes/sessions";
 import { cspReportRouter } from "./routes/cspReport";
 import { flagsRouter } from "./routes/flags";
 import { devicesRouter } from "./routes/devices";
@@ -21,6 +22,8 @@ import { createPendingTxRouter } from "./routes/pendingTx";
 import { createResolveRouter } from "./routes/resolve";
 import { createNetworkRouter } from "./routes/network";
 import { createDevRouter } from "./routes/dev";
+import { createContactsRouter } from "./routes/contacts";
+import { createPrivacyRouter } from "./routes/privacy";
 import { createPreferencesRouter } from "./routes/preferences";
 import { localeMiddleware } from "./middleware/locale";
 import { errorHandler } from "./middleware/errorHandler";
@@ -36,7 +39,8 @@ import { AppError, NotFoundError } from "./errors/appError";
 import { PriceHistoryService, PriceService, createDefaultPriceServices } from "./services/price";
 import { loadOpenApiSpec } from "./openapi";
 import { PgTransactionStore, type TransactionStore } from "./services/transactionStatus";
-import { rawPool } from "./db";
+import { getPoolMetrics, rawPool } from "./db";
+import { rejectSecretKeys } from "./middleware/requestValidation";
 
 // #23 — inbound request IDs are only trusted if they match this format.
 // Anything else (newlines, control chars, oversized values) is discarded
@@ -319,6 +323,8 @@ export function createApp(
   // XDR envelope (plus a signature), so they need the larger limit too.
   app.use("/api/v1/pending-txs", express.json({ limit: "64kb" }));
   app.use(express.json({ limit: "10kb" }));
+  // Non-custodial: refuse any request body that carries a secret seed.
+  app.use(rejectSecretKeys);
 
   // #22 — every non-2xx response must use the shared error envelope
   // `{ error: { code, message, details?, retryable?, requestId } }`.
@@ -485,6 +491,10 @@ export function createApp(
 
   // #194/#197/#222 — Prometheus text metrics endpoint: exposed at root /metrics and /api/v1/health/metrics
   const handleMetrics = (_req: express.Request, res: express.Response) => {
+    const poolMetrics = getPoolMetrics();
+    metrics.dbPoolConnections.set(poolMetrics.total, { state: "total" });
+    metrics.dbPoolConnections.set(poolMetrics.idle, { state: "idle" });
+    metrics.dbPoolConnections.set(poolMetrics.waiting, { state: "waiting" });
     res.type("text/plain; version=0.0.4").send(renderMetrics());
   };
   app.get("/metrics", handleMetrics);
@@ -572,10 +582,16 @@ export function createApp(
   app.use("/api/v1/flags", flagsRouter);
   // #87 — push notification device registration
   app.use("/api/v1/me/devices", devicesRouter);
+  // List and revoke the caller's sessions (docs/operations/session-store.md)
+  app.use("/api/v1/me/sessions", createSessionsRouter());
   // #90 — email notification fallback (verified email management)
   app.use("/api/v1/me/email", emailRouter);
+  // GDPR/CCPA — export and erase the caller's stored personal data
+  app.use("/api/v1/me/data", createPrivacyRouter());
   // #68 — per-account preferences (currency, language, hidden assets, notifications)
   app.use("/api/v1/me/preferences", createPreferencesRouter());
+  // #468 — address book sync, at the path the web app calls
+  app.use("/api/accounts", createContactsRouter());
   // #74 — pending multisig transaction store for co-signers
   app.use("/api/v1/pending-txs", createPendingTxRouter(stellar));
   // #81 — Expose network, Horizon/RPC URLs, and pending upgrade timelock state

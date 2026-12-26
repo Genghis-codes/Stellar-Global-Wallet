@@ -10,7 +10,7 @@ import {
 const VALID_PUBLIC_KEY = "GBLIQBXTAF3O3YINCRDR5O7H47QHHW5GFOYN4HAD6IKOSWD4LWKWWPHP";
 
 function buildApp(globeWallet: Partial<GlobeWalletContract>) {
-  const stellar = { generateKeypair: jest.fn() } as unknown as StellarService;
+  const stellar = {} as unknown as StellarService;
   return createApp(stellar, globeWallet as GlobeWalletContract);
 }
 
@@ -48,68 +48,6 @@ describe("GET /api/v1/contract/wallet/:publicKey/assets", () => {
       .get(`/api/v1/contract/wallet/${VALID_PUBLIC_KEY}/assets`)
       .expect(503);
     expect(res.body.error.code).toBe("SOROBAN_NOT_CONFIGURED");
-  });
-});
-
-describe("POST /api/v1/contract/wallet/spend", () => {
-  it("rejects an unauthenticated request", async () => {
-    const app = buildApp({ recordSpend: jest.fn() });
-    await request(app)
-      .post("/api/v1/contract/wallet/spend")
-      .send({ userSecretKey: "S".repeat(56), assetCode: "XLM", amount: "1000" })
-      .expect(401);
-  });
-
-  it("invokes record_spend end-to-end for an authenticated caller and returns the tx hash", async () => {
-    const recordSpend = jest.fn().mockResolvedValue({ result: null, hash: "deadbeef", ledger: 42 });
-    const app = buildApp({ recordSpend });
-    const accessToken = await getAccessToken(app);
-
-    const res = await request(app)
-      .post("/api/v1/contract/wallet/spend")
-      .set("Authorization", `Bearer ${accessToken}`)
-      .send({ userSecretKey: "S".repeat(56), assetCode: "XLM", amount: "1000" })
-      .expect(200);
-
-    expect(res.body).toEqual({ hash: "deadbeef", ledger: 42, successful: true });
-    expect(recordSpend).toHaveBeenCalledWith({
-      userSecretKey: "S".repeat(56),
-      assetCode: "XLM",
-      amount: "1000",
-    });
-  });
-
-  it(
-    "surfaces a simulation-caught rejection (e.g. spend-limit exceeded) as 422 " +
-      "— proving the failure was caught before submission, not a server error",
-    async () => {
-      const recordSpend = jest
-        .fn()
-        .mockRejectedValue(new SorobanSimulationError("SpendLimitExceeded (contract error #1007)"));
-      const app = buildApp({ recordSpend });
-      const accessToken = await getAccessToken(app);
-
-      const res = await request(app)
-        .post("/api/v1/contract/wallet/spend")
-        .set("Authorization", `Bearer ${accessToken}`)
-        .send({ userSecretKey: "S".repeat(56), assetCode: "XLM", amount: "999999999" })
-        .expect(422);
-
-      expect(res.body.error.code).toBe("SOROBAN_SIMULATION_FAILED");
-    }
-  );
-
-  it("rejects a missing amount with 400 before calling the contract", async () => {
-    const recordSpend = jest.fn();
-    const app = buildApp({ recordSpend });
-    const accessToken = await getAccessToken(app);
-
-    await request(app)
-      .post("/api/v1/contract/wallet/spend")
-      .set("Authorization", `Bearer ${accessToken}`)
-      .send({ userSecretKey: "S".repeat(56), assetCode: "XLM" })
-      .expect(400);
-    expect(recordSpend).not.toHaveBeenCalled();
   });
 });
 

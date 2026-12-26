@@ -15,10 +15,6 @@ jest.mock("../../src/services/stellar", () => {
   };
 });
 
-jest.mock("../../src/services/auditLog", () => ({
-  logKeypairIssuance: jest.fn().mockResolvedValue(undefined),
-}));
-
 import request from "supertest";
 import { createApp } from "../../src/app";
 

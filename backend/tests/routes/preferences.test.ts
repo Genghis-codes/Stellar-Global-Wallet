@@ -61,6 +61,8 @@ describe("GET /api/v1/me/preferences", () => {
 
   it("returns 401 without authentication", async () => {
     jest.resetModules();
+    jest.dontMock("../../src/middleware/jwtAuth");
+    const { errorHandler } = require("../../src/middleware/errorHandler");
     const { createPreferencesRouter: realCreate } = require("../../src/routes/preferences");
     const app2 = express();
     app2.use(express.json());
@@ -151,6 +153,8 @@ describe("PUT /api/v1/me/preferences", () => {
 
   it("returns 401 without authentication", async () => {
     jest.resetModules();
+    jest.dontMock("../../src/middleware/jwtAuth");
+    const { errorHandler } = require("../../src/middleware/errorHandler");
     const { createPreferencesRouter: realCreate } = require("../../src/routes/preferences");
     const app2 = express();
     app2.use(express.json());

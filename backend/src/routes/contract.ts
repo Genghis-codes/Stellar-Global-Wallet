@@ -7,7 +7,6 @@ import { GlobeWalletContract } from "../services/contracts/globeWallet";
 import { jwtAuth } from "../middleware/jwtAuth";
 import { ActorField, assertSignedXdrAccountMatch, requireAccountMatch } from "../middleware/requireAccountMatch";
 import { baseAccountId } from "../services/transactionEnvelope";
-import { deprecated } from "../middleware/deprecated";
 import { isGAddress, publicKeyMessage } from "../utils/stellarAddress";
 import { fromStroops, toStroops } from "../utils/stroops";
 import { isValidAccountId } from "../validation/historyQuery";
@@ -223,13 +222,6 @@ export function createContractRouter(globeWallet: GlobeWalletContract): Router {
     } catch (err) {
       next(err);
     }
-  });
-
-  contractRouter.use("/wallet/spend", (req, res, next) => {
-    if (req.method === "POST") {
-      return deprecated("POST /api/v1/contract/wallet/spend")(req, res, next);
-    }
-    return next();
   });
 
   contractRouter.use(jwtAuth);
@@ -602,26 +594,9 @@ export function createContractRouter(globeWallet: GlobeWalletContract): Router {
     }
   );
 
-  contractRouter.post(
-    "/wallet/spend",
-    body("userSecretKey").isLength({ min: 56, max: 56 }),
-    body("assetCode").isString().isLength({ min: 1, max: 12 }),
-    body("amount").isNumeric(),
-    async (req, res, next) => {
-      try {
-        assertValidRequest(req);
-        const { userSecretKey, assetCode, amount } = req.body;
-        const result = await globeWallet.recordSpend({ userSecretKey, assetCode, amount });
-        res.json({ hash: result.hash, ledger: result.ledger, successful: true });
-      } catch (err) {
-        next(err);
-      }
-    }
-  );
-
   // #4 — non-custodial record_spend: simulates the call and returns the
   // assembled XDR (footprint, resource fee, auth entries) for the user to
-  // sign, instead of taking `userSecretKey` like POST /wallet/spend.
+  // sign. The API never takes the user's secret key.
   contractRouter.post(
     "/wallet/spend/build",
     rejectUnknownBodyFields(["userPublicKey", "assetCode", "assetIssuer", "amount"]),

@@ -2,6 +2,7 @@
   "name": "@stellar-global-wallet/types",
   "version": "0.1.0",
   "private": true,
+  "license": "UNLICENSED",
   "description": "Shared domain types used by the backend API and future SDK/client packages.",
   "main": "src/index.ts",
   "types": "src/index.ts"

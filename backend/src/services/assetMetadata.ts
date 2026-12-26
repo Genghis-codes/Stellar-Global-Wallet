@@ -170,7 +170,9 @@ function hasStatus(err: unknown, status: number): boolean {
 }
 
 function defaultDeps(): AssetMetadataDeps {
-  const horizon = new StellarSdk.Horizon.Server(config.HORIZON_URL);
+  const horizon = new StellarSdk.Horizon.Server(config.HORIZON_URL, {
+    allowHttp: config.HORIZON_URL.startsWith("http://"),
+  });
   return {
     loadHomeDomain: async (issuer) => {
       try {

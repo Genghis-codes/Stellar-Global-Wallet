@@ -159,7 +159,7 @@ included in the feed.
 
 Incoming-payment notifications no longer open one Horizon stream per watched
 account. Instead a single ingestion loop reads each ledger once and fans out
-matches to the notifier and SSE subscribers.
+matches to the push/email notifier (`src/services/paymentNotifier.ts`).
 
 ### Ledger-level ingestion
 
@@ -177,9 +177,8 @@ round-trip; filter hits are confirmed against the DB before fanout.
 
 ### Fanout
 
-Matched payments are published to Redis channels consumed by the notifier and
-SSE layers, so a single ingestion process can serve many API instances. Each
-consumer only receives payments for accounts it is responsible for.
+Matched payments go straight to the push/email notifier. The Redis SSE fan-out
+that was planned here was never consumed and has been removed.
 
 ### Cursor persistence and catch-up
 

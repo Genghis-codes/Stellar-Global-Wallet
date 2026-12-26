@@ -38,6 +38,27 @@ export const GENERATED_EVENT_SCHEMAS: Readonly<Record<string, GeneratedEventSche
       { name: "executed_at", kind: "u32" },
     ],
   },
+  role_grant_cancelled: {
+    event: "role_grant_cancelled",
+    struct: "RoleGrantCancelledEvent",
+    version: 1,
+    fields: [
+      { name: "role", kind: "u32" },
+      { name: "account", kind: "address" },
+      { name: "cancelled_by", kind: "address" },
+    ],
+  },
+  role_grant_proposed: {
+    event: "role_grant_proposed",
+    struct: "RoleGrantProposedEvent",
+    version: 1,
+    fields: [
+      { name: "role", kind: "u32" },
+      { name: "account", kind: "address" },
+      { name: "proposed_by", kind: "address" },
+      { name: "ready_at", kind: "u32" },
+    ],
+  },
   role_granted: {
     event: "role_granted",
     struct: "RoleGrantedEvent",

@@ -422,6 +422,28 @@ export const ROUTE_AUTHZ_POLICY: readonly RouteAuthzEntry[] = [
   },
   {
     method: "GET",
+    path: "/api/v1/me/sessions",
+    authzClass: "authenticated-self",
+    rationale: "Lists sessions strictly for req.user.sub.",
+    buildRequest: () => ({ path: "/api/v1/me/sessions" }),
+  },
+  {
+    method: "DELETE",
+    path: "/api/v1/me/sessions",
+    authzClass: "authenticated-self",
+    rationale: "Revokes the caller's other sessions; scoped to req.user.sub.",
+    buildRequest: () => ({ path: "/api/v1/me/sessions" }),
+  },
+  {
+    method: "DELETE",
+    path: "/api/v1/me/sessions/:id",
+    authzClass: "authenticated-self",
+    rationale: "Revokes a session only when it belongs to req.user.sub (other account receives 404).",
+    buildRequest: () => ({ path: "/api/v1/me/sessions/00000000-0000-4000-8000-000000000000" }),
+    otherAccountExpectedStatuses: [404],
+  },
+  {
+    method: "GET",
     path: "/api/v1/me/email",
     authzClass: "authenticated-self",
     rationale: "Reads verified email strictly for req.user.sub.",
@@ -482,6 +504,56 @@ export const ROUTE_AUTHZ_POLICY: readonly RouteAuthzEntry[] = [
       path: "/api/v1/me/preferences",
       body: { currency: "USD" },
     }),
+  },
+
+  {
+    method: "GET",
+    path: "/api/v1/me/data",
+    authzClass: "authenticated-self",
+    rationale: "GDPR export of req.user.sub's stored data only (RLS-scoped to that account).",
+    buildRequest: () => ({ path: "/api/v1/me/data" }),
+  },
+  {
+    method: "DELETE",
+    path: "/api/v1/me/data",
+    authzClass: "authenticated-self",
+    rationale: "GDPR erasure of req.user.sub's data; body.confirm must equal req.user.sub.",
+    buildRequest: (ctx) => ({ path: "/api/v1/me/data", body: { confirm: ctx.alice.publicKey() } }),
+  },
+
+  // ── Address book (account-scoped, outside /api/v1 to match the web app) ──
+  {
+    method: "GET",
+    path: "/api/accounts/:account/contacts",
+    authzClass: "authenticated-account-scoped",
+    rationale: "Lists contacts; :account must equal req.user.sub (requireAccountMatch) and RLS scopes rows.",
+    buildRequest: (ctx) => ({ path: `/api/accounts/${ctx.alice.publicKey()}/contacts` }),
+  },
+  {
+    method: "PUT",
+    path: "/api/accounts/:account/contacts/:id",
+    authzClass: "authenticated-account-scoped",
+    rationale: "Upserts a contact; :account must equal req.user.sub.",
+    buildRequest: (ctx) => ({
+      path: `/api/accounts/${ctx.alice.publicKey()}/contacts/c-1`,
+      body: {
+        id: "c-1",
+        name: "Bob",
+        address: ctx.bob.publicKey(),
+        memoType: "none",
+        memo: "",
+        note: "",
+        createdAt: "2026-01-01T00:00:00.000Z",
+        updatedAt: "2026-01-01T00:00:00.000Z",
+      },
+    }),
+  },
+  {
+    method: "DELETE",
+    path: "/api/accounts/:account/contacts/:id",
+    authzClass: "authenticated-account-scoped",
+    rationale: "Deletes a contact; :account must equal req.user.sub.",
+    buildRequest: (ctx) => ({ path: `/api/accounts/${ctx.alice.publicKey()}/contacts/c-1` }),
   },
 
   // ── Pending Multisig Transactions (Signer-scoped) ────────────────────────
@@ -586,6 +658,16 @@ export const ROUTE_AUTHZ_POLICY: readonly RouteAuthzEntry[] = [
   },
   {
     method: "POST",
+    path: "/api/v1/wallet/preview",
+    authzClass: "authenticated-self",
+    rationale: "Decodes an envelope the caller is about to sign; reads nothing from any account.",
+    buildRequest: (ctx) => ({
+      path: "/api/v1/wallet/preview",
+      body: { xdr: ctx.aliceSignedPaymentXdr },
+    }),
+  },
+  {
+    method: "POST",
     path: "/api/v1/wallet/submit",
     authzClass: "authenticated-account-scoped",
     rationale: "Submits client-signed envelope; scoped to envelope inner source / fee source (#233 fix).",
@@ -625,20 +707,6 @@ export const ROUTE_AUTHZ_POLICY: readonly RouteAuthzEntry[] = [
     buildRequest: (ctx) => ({
       path: "/api/v1/wallet/payment-requests/parse",
       body: { uri: `web+stellar:pay?destination=${ctx.alice.publicKey()}&amount=5` },
-    }),
-  },
-  {
-    method: "POST",
-    path: "/api/v1/wallet/send",
-    authzClass: "authenticated-account-scoped",
-    rationale: "Legacy custodial send; derives public key from sourceSecretKey and enforces account match (#233 fix).",
-    buildRequest: (ctx) => ({
-      path: "/api/v1/wallet/send",
-      body: {
-        sourceSecretKey: ctx.alice.secret(),
-        destinationPublicKey: ctx.bob.publicKey(),
-        amount: "1",
-      },
     }),
   },
   {
@@ -683,38 +751,6 @@ export const ROUTE_AUTHZ_POLICY: readonly RouteAuthzEntry[] = [
   },
   {
     method: "POST",
-    path: "/api/v1/wallet/path-payment-strict-send",
-    authzClass: "authenticated-account-scoped",
-    rationale: "Legacy custodial strict-send path payment; scoped via sourceSecretKey (#233 fix).",
-    buildRequest: (ctx) => ({
-      path: "/api/v1/wallet/path-payment-strict-send",
-      body: {
-        sourceSecretKey: ctx.alice.secret(),
-        destinationPublicKey: ctx.bob.publicKey(),
-        sendAmount: "5",
-        destAsset: "XLM",
-        destMin: "4",
-      },
-    }),
-  },
-  {
-    method: "POST",
-    path: "/api/v1/wallet/path-payment-strict-receive",
-    authzClass: "authenticated-account-scoped",
-    rationale: "Legacy custodial strict-receive path payment; scoped via sourceSecretKey (#233 fix).",
-    buildRequest: (ctx) => ({
-      path: "/api/v1/wallet/path-payment-strict-receive",
-      body: {
-        sourceSecretKey: ctx.alice.secret(),
-        destinationPublicKey: ctx.bob.publicKey(),
-        destAmount: "5",
-        destAsset: "XLM",
-        sendMax: "6",
-      },
-    }),
-  },
-  {
-    method: "POST",
     path: "/api/v1/wallet/:publicKey/muxed",
     authzClass: "authenticated-account-scoped",
     rationale: "Authenticated wallet muxed-address generator; scoped to :publicKey (#233 fix).",
@@ -733,20 +769,6 @@ export const ROUTE_AUTHZ_POLICY: readonly RouteAuthzEntry[] = [
       body: {
         sourcePublicKey: ctx.alice.publicKey(),
         masterWeight: 1,
-      },
-    }),
-  },
-  {
-    method: "POST",
-    path: "/api/v1/wallet/partial-transaction",
-    authzClass: "authenticated-account-scoped",
-    rationale: "Legacy partial transaction builder; scoped via sourceSecretKey (#233 fix).",
-    buildRequest: (ctx) => ({
-      path: "/api/v1/wallet/partial-transaction",
-      body: {
-        sourceSecretKey: ctx.alice.secret(),
-        destinationPublicKey: ctx.bob.publicKey(),
-        amount: "1",
       },
     }),
   },
@@ -790,13 +812,6 @@ export const ROUTE_AUTHZ_POLICY: readonly RouteAuthzEntry[] = [
     buildRequest: (ctx) => ({
       path: `/api/v1/wallet/${ctx.alice.publicKey()}/thresholds`,
     }),
-  },
-  {
-    method: "POST",
-    path: "/api/v1/wallet/keypair",
-    authzClass: "authenticated-unscoped",
-    rationale: "Legacy keypair generator audited against req.user.sub; generates a fresh unowned keypair.",
-    buildRequest: () => ({ path: "/api/v1/wallet/keypair", body: {} }),
   },
 
   // ── Contract Routes (Public reads + Account-scoped builders/submit) ──────
@@ -1122,16 +1137,6 @@ export const ROUTE_AUTHZ_POLICY: readonly RouteAuthzEntry[] = [
     buildRequest: (ctx) => ({
       path: "/api/v1/contract/admin/cancel",
       body: { currentAdmin: ctx.alice.publicKey() },
-    }),
-  },
-  {
-    method: "POST",
-    path: "/api/v1/contract/wallet/spend",
-    authzClass: "authenticated-account-scoped",
-    rationale: "Legacy custodial record_spend; derives public key from userSecretKey and enforces account match (#233 fix).",
-    buildRequest: (ctx) => ({
-      path: "/api/v1/contract/wallet/spend",
-      body: { userSecretKey: ctx.alice.secret(), assetCode: "XLM", amount: "1000" },
     }),
   },
   {

@@ -1,11 +1,9 @@
 # Deprecated route cleanup and API sunset automation (issue #254)
 
-**Status:** Proposed. Nothing in this document is implemented yet. The old
-`src/middleware/deprecated.ts` and `src/middleware/apiKeyAuth.ts` were deleted
-in #514 (closing #443), but `src/routes/wallet.ts` and `src/routes/contract.ts` still import
-`deprecated` from `../middleware/deprecated` for the routes below, so that
-import has to be restored or removed before the backend type-checks. Update the
-status line in the PR that ships the design.
+**Status:** The six deprecated routes below were removed outright in December
+2026 (the API is non-custodial; a `rejectSecretKeys` middleware now answers 400
+to any body carrying a secret seed). The sunset-header automation itself is
+still only proposed and would apply to future deprecations.
 
 Related: [`versioning.md`](../api/versioning.md), which defines the 6-month
 deprecation window. This document makes that policy enforceable.
@@ -19,7 +17,7 @@ Until #514, `src/middleware/deprecated.ts`:
   and `Link: </docs/client-signing>; rel="deprecation"`.
 - Logged one `deprecated_route_called` JSON line **per request**.
 
-These routes are still wired to `deprecated()`. (`POST /api/v1/auth/login` with the shared API key, now checked by `src/middleware/loginApiKey.ts`, is also slated for replacement by JWT / Bearer auth, see [`auth.md`](../security/auth.md), but sends no deprecation headers.)
+These routes were wired to `deprecated()` until their removal. (`POST /api/v1/auth/login` with the shared API key, now checked by `src/middleware/loginApiKey.ts`, is also slated for replacement by JWT / Bearer auth, see [`auth.md`](../security/auth.md), but sends no deprecation headers.)
 
 | Route | Where | Replacement |
 |---|---|---|

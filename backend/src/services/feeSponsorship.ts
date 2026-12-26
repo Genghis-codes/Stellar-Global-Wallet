@@ -32,7 +32,7 @@ import * as StellarSdk from "@stellar/stellar-sdk";
 import { pool } from "../db";
 import { config } from "../config";
 import { AccountMismatchError, AppError } from "../errors/appError";
-import { baseAccountId } from "./transactionEnvelope";
+import { assertEnvelopeNetworkMatches, baseAccountId } from "./transactionEnvelope";
 import { createOpsAlertSink, OpsAlertSink } from "./opsAlerts";
 import { metrics } from "./metrics";
 
@@ -428,6 +428,8 @@ export async function sponsorFeeBump(
   const sponsorKeypair = StellarSdk.Keypair.fromSecret(sponsorSecret);
 
   const innerTx = new StellarSdk.Transaction(transactionXdr, networkPassphrase);
+  // #223 — never pay fees for an envelope signed for another network.
+  assertEnvelopeNetworkMatches(innerTx);
 
   // #233 — Ensure the signed inner transaction actually belongs to `innerAccount`,
   // preventing an authenticated caller from passing their own `innerAccount` to

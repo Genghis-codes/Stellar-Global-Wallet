@@ -15,8 +15,10 @@ recovery lifecycle are in [docs/architecture/overview.md](docs/architecture/over
 | SDK | [`packages/sdk/`](packages/sdk/README.md) | TypeScript | Typed API and contract client used by the frontend |
 | Shared packages | `packages/types`, `i18n`, `fixtures`, `bindings` | TypeScript | Domain types, message catalogues, test fixtures, generated contract bindings |
 
-PostgreSQL holds sessions, preferences, devices, pending multisig transactions and
-the audit log; Redis holds locks, caches and rate limits. A mobile app is planned
+PostgreSQL holds preferences, devices, contacts, pending multisig transactions,
+idempotency keys and the hash-chained audit log, under row-level security; Redis
+holds sessions and refresh tokens, caches and rate limits. GDPR export/erasure is
+`/api/v1/me/data`; daily retention anonymises the audit log rather than deleting it. A mobile app is planned
 but not built.
 
 ## Data flow
@@ -37,18 +39,24 @@ flowchart LR
 
 1. The user signs in with SEP-10: the API issues a challenge, Freighter signs it,
    the API returns a JWT.
-2. Classic operations (payments, path payments, multisig, fee-bump) go through
-   Horizon. Contract calls are simulated first, so a call over the daily limit fails
-   with `SpendLimitExceeded` before submission, then sent through Soroban RPC.
+2. The API is non-custodial. It builds unsigned envelopes (payments, path
+   payments, trustlines, contract calls), `/wallet/preview` explains them, the user
+   signs in Freighter, and `/wallet/submit` or `/contract/wallet/submit` relays the
+   signed XDR after a network check. Any request body carrying a secret seed is
+   refused (`rejectSecretKeys`). Contract builds are simulated first, so a call over
+   the daily limit fails with `SpendLimitExceeded` before anything is signed.
 3. Results and status changes are stored in Postgres and pushed to the user via
-   the transaction status feed, push or email.
+   the transaction status feed, push or email. Background workers: payment
+   notifier (Horizon payments to push/email), recovery alerts, push-receipt
+   cleanup and daily GDPR retention.
 
 ## Deploy topology
 
 - Backend: [`render.yaml`](render.yaml) Blueprint (Oregon) creates a testnet preview
   API (`globewallet-api-preview`, Node, Starter plan with autoscaling and PR
   previews, `/health`), a free Postgres 16 database and a free Redis. Secrets are
-  `sync: false` and set in Render.
+  `sync: false`; at boot `backend/src/index.ts` loads them from `SECRET_PROVIDER`
+  (env, Vault or AWS Secrets Manager) before the config is parsed.
 - Local: `docker compose up --build` runs Postgres, Redis, a demo `seed` job and
   the API; `--profile local` adds a local Stellar node, `--profile chaos` adds
   Toxiproxy. Run the frontend with `npm run dev --workspace frontend`.
@@ -56,5 +64,6 @@ flowchart LR
   `npm run build --workspace frontend` and point `NEXT_PUBLIC_API_URL` at the API.
 - Contracts: deployed with `contract/scripts/deploy.sh` (`deploy-local.sh` for a
   local node); testnet IDs are recorded in `contract/deployments/testnet.json`.
-- Releases: `release.yml` publishes signed (Sigstore) SDK packages and images with
-  SLSA provenance. See [CI, releases and deployment](docs/operations/ci-release-and-deploy.md).
+- Releases: `release.yml` (changesets) signs artifacts with Sigstore and SLSA
+  provenance. All npm packages are `private` and `UNLICENSED` (proprietary
+  LICENSE), so nothing is published to npm. See [CI, releases and deployment](docs/operations/ci-release-and-deploy.md).

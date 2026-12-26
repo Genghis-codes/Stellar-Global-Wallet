@@ -11,6 +11,7 @@ import {
   setCachedSimulate,
   markPendingTransaction,
   clearPendingTransaction,
+  bustContractCache,
 } from "./sorobanCache";
 import { SourceAccountNotFoundError, TransactionExpiredError } from "./stellarErrors";
 import {
@@ -582,6 +583,10 @@ export class SorobanService {
     await clearPendingTransaction(sourcePublicKey);
     
     if (final.status === rpc.Api.GetTransactionStatus.SUCCESS) {
+      // Read-your-writes after the write lands: a read made before the
+      // submit (e.g. a build's duplicate check) may have cached the old state
+      // for up to 15 s, so drop every cached read of the contracts invoked.
+      await Promise.all(invokedContractIds(parsed.transaction).map((id) => bustContractCache(id)));
       metrics.submissionsTotal.inc({ status: "success", route: "contract_submit" });
       return { hash: send.hash, ledger: final.ledger, successful: true };
     }
@@ -711,4 +716,19 @@ export function extractActualResourceFee(
   return (
     ext.totalNonRefundableResourceFeeCharged + ext.totalRefundableResourceFeeCharged
   ).toString();
+}
+
+/** Contract IDs a transaction invokes directly (InvokeHostFunction ops). */
+export function invokedContractIds(
+  tx: StellarSdk.Transaction | StellarSdk.FeeBumpTransaction
+): string[] {
+  const inner = "innerTransaction" in tx ? tx.innerTransaction : tx;
+  const ids = new Set<string>();
+  for (const op of inner.operations) {
+    if (op.type !== "invokeHostFunction") continue;
+    const fn = op.func;
+    if (fn.type !== "hostFunctionTypeInvokeContract") continue;
+    ids.add(StellarSdk.Address.fromScAddress(fn.invokeContract.contractAddress).toString());
+  }
+  return [...ids];
 }

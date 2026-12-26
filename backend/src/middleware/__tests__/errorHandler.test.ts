@@ -35,7 +35,6 @@ describe('errorHandler parser errors', () => {
     expect(res.status).toHaveBeenCalledWith(413);
     expect(res.body).toEqual(
       expect.objectContaining({
-        success: false,
         error: expect.objectContaining({
           code: expect.any(String),
           message: expect.any(String),
@@ -56,7 +55,6 @@ describe('errorHandler parser errors', () => {
     expect(res.status).toHaveBeenCalledWith(400);
     expect(res.body).toEqual(
       expect.objectContaining({
-        success: false,
         error: expect.objectContaining({
           code: expect.any(String),
           message: expect.any(String),

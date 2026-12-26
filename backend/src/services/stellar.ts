@@ -23,7 +23,6 @@
  */
 import * as StellarSdk from "@stellar/stellar-sdk";
 import { config } from "../config";
-import { AccountLock, InProcessAccountLock } from "./locks/accountLock";
 import { BuildIntent, BuiltTransactionRegistry } from "./builtTransactions";
 import type { SubmissionTracker } from "./submissionTracker";
 import {
@@ -107,7 +106,6 @@ export class StellarService {
   /** Shared Horizon server. Public for the stellar*Ops modules — not a route-facing field. */
   readonly server: StellarSdk.Horizon.Server;
   readonly networkPassphrase: string;
-  readonly accountLock: AccountLock;
   /**
    * #194 — when set, every build is recorded and `submitSigned` refuses
    * envelopes that don't match a recorded build. Production wiring
@@ -119,7 +117,6 @@ export class StellarService {
   tracker: SubmissionTracker | null = null;
 
   constructor(
-    accountLock: AccountLock = new InProcessAccountLock(),
     builtTxs: BuiltTransactionRegistry | null = null,
     options: StellarServiceOptions = {}
   ) {
@@ -130,7 +127,6 @@ export class StellarService {
     });
     this.maxResponseBytes =
       options.maxResponseBytes ?? config.HORIZON_MAX_RESPONSE_BYTES;
-    this.accountLock = accountLock;
     this.builtTxs = builtTxs;
     installUpstreamHttpGuards(
       "horizon",
@@ -147,10 +143,6 @@ export class StellarService {
   /** Record an unsigned transaction a build endpoint is about to return (#194). */
   async recordBuilt(tx: StellarSdk.Transaction, intent: BuildIntent): Promise<void> {
     if (this.builtTxs) await this.builtTxs.record(tx, intent);
-  }
-
-  generateKeypair(): StellarSdk.Keypair {
-    return StellarSdk.Keypair.random();
   }
 
   // -------------------------------------------------------------------------
@@ -224,16 +216,6 @@ export class StellarService {
 
   async destinationRequiresMemo(publicKey: string): Promise<boolean> {
     return accountReads.destinationRequiresMemo(this, publicKey);
-  }
-
-  async sendPayment(params: {
-    sourceSecretKey: string;
-    destinationPublicKey: string;
-    amount: string;
-    asset?: string;
-    memo?: string;
-  }) {
-    return sendOps.sendPayment(this, params);
   }
 
   async resolveSendOperation(
@@ -323,30 +305,6 @@ export class StellarService {
     yield* activityReads.iteratePaymentsForExport(this, publicKey, options);
   }
 
-  async pathPaymentStrictSend(params: {
-    sourceSecretKey: string;
-    destinationPublicKey: string;
-    sendAmount: string;
-    destAsset: string;
-    destMin: string;
-    path?: string[];
-    memo?: string;
-  }) {
-    return pathPayments.pathPaymentStrictSend(this, params);
-  }
-
-  async pathPaymentStrictReceive(params: {
-    sourceSecretKey: string;
-    destinationPublicKey: string;
-    destAmount: string;
-    destAsset: string;
-    sendMax: string;
-    path?: string[];
-    memo?: string;
-  }) {
-    return pathPayments.pathPaymentStrictReceive(this, params);
-  }
-
   async findStrictSendPaths(params: {
     sourceAmount: string;
     sourceAsset?: string;
@@ -363,16 +321,6 @@ export class StellarService {
     destinationPublicKey?: string;
   }): Promise<unknown[]> {
     return accountReads.findStrictReceivePaths(this, params);
-  }
-
-  async buildPartialTransaction(params: {
-    sourceSecretKey: string;
-    destinationPublicKey: string;
-    amount: string;
-    asset?: string;
-    memo?: string;
-  }): Promise<{ xdr: string; hash: string; operationType: SendOperationType }> {
-    return sendOps.buildPartialTransaction(this, params);
   }
 
   /**

@@ -21,7 +21,6 @@ import {
 } from "./stellarAssets";
 import { MIN_STARTING_BALANCE, spendableBalance } from "./stellarBalances";
 import { loadAccountOrNull, loadSourceAccount, currentBaseFee } from "./stellarAccountReads";
-import { submitWithSeqRetry } from "./stellarSubmitOps";
 import type { StellarService } from "./stellar";
 
 // ---------------------------------------------------------------------------
@@ -88,63 +87,10 @@ export async function resolveSendOperation(
   };
 }
 
-export async function sendPayment(
-  svc: StellarService,
-  params: {
-    sourceSecretKey: string;
-    destinationPublicKey: string;
-    amount: string;
-    asset?: string;
-    memo?: string;
-  }
-) {
-  const { sourceSecretKey, destinationPublicKey, amount, asset, memo } = params;
-  const sourceKeypair = StellarSdk.Keypair.fromSecret(sourceSecretKey);
-  const sourcePublicKey = sourceKeypair.publicKey();
-
-  // SEP-29: check whether the destination account requires a memo before
-  // building the transaction. This prevents accidental fund loss when
-  // sending to custodial/exchange accounts that rely on the memo to
-  // credit the deposit.
-  assertMemoProvided(
-    destinationPublicKey,
-    await svc.destinationRequiresMemo(destinationPublicKey),
-    memo
-  );
-
-  // #65 — an unfunded destination needs createAccount, not payment.
-  const { operation } = await resolveSendOperation(svc, destinationPublicKey, asset, amount);
-
-  // Two concurrent sends from the same source account both read the same
-  // starting sequence number and race on submission: the loser gets a
-  // bare Horizon tx_bad_seq. Serializing per source account here — load
-  // account, build, sign, submit as one atomic unit of work — means each
-  // submission always starts from the sequence number left behind by the
-  // previous one instead of a stale read. See docs/operations/concurrency.md for
-  // why this only holds within a single process and what closes the gap
-  // across multiple instances.
-  return submitWithSeqRetry(
-    svc,
-    sourcePublicKey,
-    sourceKeypair,
-    "sendPayment",
-    (sourceAccount) => {
-      const builder = new StellarSdk.TransactionBuilder(sourceAccount, {
-        fee: StellarSdk.BASE_FEE,
-        networkPassphrase: svc.networkPassphrase,
-      })
-        .addOperation(operation)
-        .setTimeout(30);
-      if (memo) builder.addMemo(StellarSdk.Memo.text(memo));
-      return builder;
-    }
-  );
-}
-
 // ---------------------------------------------------------------------------
 //  Issue #1 – Unsigned payment XDR for client-side signing
 // ---------------------------------------------------------------------------
-// Non-custodial counterpart to `sendPayment`: runs the same destination
+// Runs the destination
 // checks (SEP-29 memo, createAccount for unfunded destinations) but only
 // returns the unsigned envelope. Nothing is submitted, so no lock is taken
 // and no sequence number is reserved — two builds in a row return the same
@@ -203,56 +149,6 @@ export async function buildPayment(
     ...describeUnsignedTransaction(tx, svc.networkPassphrase),
     operationType: resolved.operationType,
   };
-}
-
-/**
- * Builds a payment transaction, signs it with the provided secret key, and
- * returns the base64-encoded XDR so that co-signers can add their
- * signatures before final submission.
- */
-export async function buildPartialTransaction(
-  svc: StellarService,
-  params: {
-    sourceSecretKey: string;
-    destinationPublicKey: string;
-    amount: string;
-    asset?: string;
-    memo?: string;
-  }
-): Promise<{ xdr: string; hash: string; operationType: SendOperationType }> {
-  const { sourceSecretKey, destinationPublicKey, amount, asset, memo } = params;
-  const sourceKeypair = StellarSdk.Keypair.fromSecret(sourceSecretKey);
-  const sourcePublicKey = sourceKeypair.publicKey();
-
-  // #65 — an unfunded destination needs createAccount, not payment.
-  const { operation, operationType } = await resolveSendOperation(
-    svc,
-    destinationPublicKey,
-    asset,
-    amount
-  );
-
-  return svc.accountLock.withLock(sourcePublicKey, async () => {
-    const sourceAccount = await svc.getAccount(sourcePublicKey);
-
-    const builder = new StellarSdk.TransactionBuilder(sourceAccount, {
-      fee: StellarSdk.BASE_FEE,
-      networkPassphrase: svc.networkPassphrase,
-    })
-      .addOperation(operation)
-      .setTimeout(30);
-
-    if (memo) builder.addMemo(StellarSdk.Memo.text(memo));
-
-    const tx = builder.build();
-    tx.sign(sourceKeypair);
-
-    return {
-      xdr: tx.toXDR(),
-      hash: Buffer.from(tx.hash()).toString("hex"),
-      operationType,
-    };
-  });
 }
 
 // ---------------------------------------------------------------------------
@@ -369,7 +265,7 @@ export async function precheckSend(
       }
     }
 
-    // Same SEP-29 rule `destinationRequiresMemo` / `sendPayment` enforce.
+    // Same SEP-29 rule `destinationRequiresMemo` enforces.
     if (accountRequiresMemo(destinationAccount) && !memo) {
       warnings.push({
         code: "MEMO_REQUIRED",

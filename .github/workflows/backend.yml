@@ -19,9 +19,42 @@ on:
 permissions:
   contents: read
 
+concurrency:
+  group: ${{ github.workflow }}-${{ github.event.pull_request.number || github.ref }}
+  cancel-in-progress: ${{ github.event_name == 'pull_request' }}
+
 jobs:
   build-and-test:
     runs-on: ubuntu-latest
+    # Real Postgres (RLS, contacts, GDPR jobs) and Redis (sessions, pub/sub)
+    # for the suites that exercise them; TEST_REQUIRE_POSTGRES turns a missing
+    # database into a failure instead of a silent skip.
+    services:
+      postgres:
+        image: postgres:16
+        env:
+          POSTGRES_USER: globewallet
+          POSTGRES_PASSWORD: globewallet
+          POSTGRES_DB: backend_test
+        ports:
+          - 5432:5432
+        options: >-
+          --health-cmd "pg_isready -U globewallet"
+          --health-interval 5s
+          --health-timeout 5s
+          --health-retries 10
+      redis:
+        image: redis:7
+        ports:
+          - 6379:6379
+        options: >-
+          --health-cmd "redis-cli ping"
+          --health-interval 5s
+          --health-timeout 5s
+          --health-retries 10
+    env:
+      TEST_DATABASE_URL: postgresql://globewallet:globewallet@localhost:5432/backend_test
+      TEST_REQUIRE_POSTGRES: "1"
 
     steps:
       - name: Check out repository
@@ -30,7 +63,7 @@ jobs:
       - name: Set up Node.js
         uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
         with:
-          node-version: 22
+          node-version-file: .nvmrc
           cache: npm
 
       - name: Install dependencies
@@ -45,11 +78,11 @@ jobs:
           npm run build --workspace packages/bindings/globe-wallet
           npm run build --workspace packages/sdk
 
-      - name: Type-check
-        run: npm run type-check --workspace backend
-
       - name: Lint
         run: npm run lint --workspace backend
+
+      - name: Type-check
+        run: npm run type-check --workspace backend
 
       - name: Check i18n catalogue completeness
         run: npm run i18n:check --workspace=packages/i18n
@@ -59,6 +92,9 @@ jobs:
         # via jest-openapi (see backend/tests/env.setup.ts), so this step
         # fails CI when a route and the OpenAPI spec drift apart.
         run: npm test --workspace backend
+
+      - name: Build
+        run: npm run build --workspace backend
 
   migrations:
     # Applies every schema migration to an empty Postgres, re-runs them (must
@@ -96,7 +132,7 @@ jobs:
       - name: Set up Node.js
         uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
         with:
-          node-version: 22
+          node-version-file: .nvmrc
           cache: npm
 
       - name: Install dependencies

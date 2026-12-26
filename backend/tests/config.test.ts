@@ -130,7 +130,7 @@ describe("GLOBE_WALLET_CONTRACT_ID config validation (issue #87)", () => {
       schema.parse({ GLOBE_WALLET_CONTRACT_ID: "bad-value" });
     } catch (err) {
       if (err instanceof z.ZodError) {
-        errorMessage = err.errors[0].message;
+        errorMessage = err.issues[0].message;
       }
     }
     expect(errorMessage).toMatch(/Soroban contract StrKey/);

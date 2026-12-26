@@ -1,6 +1,8 @@
 {
   "name": "@globe-wallet/i18n",
   "version": "0.1.0",
+  "private": true,
+  "license": "UNLICENSED",
   "description": "Typed i18n message catalogues for API error codes and notification templates",
   "main": "src/index.ts",
   "types": "src/index.ts",

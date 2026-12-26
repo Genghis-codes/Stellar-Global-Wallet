@@ -110,15 +110,18 @@ export function assertSignedForThisNetwork(tx: AnyTransaction, signerAddress: st
 }
 
 /**
- * End-to-end multi-network safety verification (#223).
- * Asserts that the envelope's source and fee-bump feeSource signatures match
- * the expected network passphrase.
+ * Multi-network safety (#223): rejects an envelope whose source (and, for a
+ * fee-bump, fee source) signature does not verify under the API's network
+ * passphrase — i.e. one signed for another network. The passphrase is not
+ * stored in the XDR, only hashed into what is signed, so signature
+ * verification is the only reliable check. Unsigned envelopes pass (there
+ * is nothing to verify yet). Every submit path runs this.
  */
-export function verifyEnvelopeNetwork(tx: AnyTransaction, networkPassphrase?: string): void {
-  const inner = innerTransaction(tx);
+export function assertEnvelopeNetworkMatches(tx: AnyTransaction): void {
   if ("innerTransaction" in tx) {
     assertSignedForThisNetwork(tx, tx.feeSource);
   }
+  const inner = innerTransaction(tx);
   assertSignedForThisNetwork(inner, inner.source);
 }
 
@@ -141,10 +144,7 @@ export function parseSignedTransaction(signedXdr: string, networkPassphrase: str
     throw new InvalidTransactionError("The transaction has not been signed.", "UNSIGNED");
   }
 
-  if ("innerTransaction" in transaction) {
-    assertSignedForThisNetwork(transaction, transaction.feeSource);
-  }
-  assertSignedForThisNetwork(inner, inner.source);
+  assertEnvelopeNetworkMatches(transaction);
 
   return {
     transaction,

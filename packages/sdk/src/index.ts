@@ -41,7 +41,7 @@ export * from "@globe-wallet/bindings-globe-wallet";
 export const globeWalletNetworks = {
   testnet: {
     networkPassphrase: "Test SDF Network ; September 2015",
-    contractId: "CBGLPMNSM4FWMIZ6FFBSRN7FNVCHCI2SLZNODA27LEOXFPLWNYEAEP3K",
+    contractId: "CDCBI5HN3WKD72NRBO26GTGON4KMUA6CAWN5YXSR44YQUQ2J4XL7SIMH",
   },
 } as const;
 

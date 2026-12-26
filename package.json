@@ -1,6 +1,7 @@
 {
   "name": "stellar-global-wallet",
   "private": true,
+  "license": "UNLICENSED",
   "description": "Workspace root for GlobeWallet: the backend API, the web frontend and the publishable packages/*. The Rust contracts in contract/ keep their own cargo tooling.",
   "workspaces": [
     "backend",
@@ -11,7 +12,6 @@
   "scripts": {
     "changeset": "changeset",
     "version-packages": "changeset version",
-    "release": "npm run build:packages && changeset publish",
     "build:packages": "npm run build --workspace packages/bindings/globe-wallet && npm run build --workspace packages/sdk"
   },
   "devDependencies": {
@@ -19,11 +19,12 @@
     "typescript": "^5.9.3"
   },
   "engines": {
-    "node": ">=20.19"
+    "node": ">=22.19.0"
   },
   "overrides": {
     "typescript": "^5.9.3",
     "axios": "^1.23.0",
     "semver@^7.0.0": "^7.8.6"
-  }
+  },
+  "packageManager": "npm@10.9.11"
 }

@@ -5,11 +5,22 @@ targets = [{ triple = "wasm32-unknown-unknown" }, { triple = "x86_64-unknown-lin
 [advisories]
 version = 2
 yanked = "deny"
+# TODO: remove both ignores on the next soroban-sdk / soroban-env-host bump.
+# Both crates are host-side (native test/simulation builds); neither is
+# compiled into the contract WASM.
+ignore = [
+  { id = "RUSTSEC-2026-0387", reason = "crypto-bigint 0.5.5: transitive via soroban-env-host 30, no compatible fix" },
+  { id = "RUSTSEC-2026-0620", reason = "curve25519-dalek 4.1.3: transitive via soroban-env-host 30, no compatible fix" },
+  { id = "RUSTSEC-2024-0436", reason = "paste (unmaintained, no vulnerability): transitive via soroban-env-common 30, no replacement upstream" },
+]
 
 [licenses]
 version = 2
 allow = ["MIT", "Apache-2.0", "Apache-2.0 WITH LLVM-exception", "BSD-3-Clause", "BSD-2-Clause", "ISC", "Unicode-3.0", "Unicode-DFS-2016", "CC0-1.0", "Zlib"]
 confidence-threshold = 0.9
+# Our own crates are proprietary (license-file = /LICENSE) and publish = false;
+# licence checks apply to third-party dependencies only.
+private = { ignore = true }
 
 [bans]
 multiple-versions = "warn"

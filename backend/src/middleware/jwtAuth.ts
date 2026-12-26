@@ -31,9 +31,7 @@ export async function jwtAuth(req: Request, res: Response, next: NextFunction) {
     }
 
     // #200 — check revocation on every request against the store that
-    // issued the session (utils/jwt's refresh-token store). The separate
-    // services/sessionStore never sees these sessions, so asking it marked
-    // every session-bound token as revoked.
+    // issued the session (utils/jwt's refresh-token store).
     const sessionId = payload.session_id;
     if (sessionId) {
       let active: boolean;
@@ -57,7 +55,7 @@ export async function jwtAuth(req: Request, res: Response, next: NextFunction) {
       }
     }
 
-    req.user = { sub: payload.sub };
+    req.user = sessionId ? { sub: payload.sub, sessionId } : { sub: payload.sub };
     runWithRequestAccount(payload.sub, () => {
       next();
     });

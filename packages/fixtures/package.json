@@ -2,6 +2,7 @@
   "name": "@globe-wallet/fixtures",
   "version": "0.1.0",
   "private": true,
+  "license": "UNLICENSED",
   "description": "Shared, typed test fixtures (accounts, balances, transactions, contract state) for backend and frontend tests.",
   "main": "src/index.ts",
   "types": "src/index.ts",

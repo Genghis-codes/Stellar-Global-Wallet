@@ -69,9 +69,8 @@ export function translateSubmissionError(err: unknown, sourcePublicKey: string):
       return new SequenceConflictError(
         `Payment for account ${sourcePublicKey} was rejected because its sequence ` +
           "number changed between read and submission (tx_bad_seq). This request's " +
-          "funds were NOT moved. This should be rare with in-process locking enabled " +
-          "— if you're seeing it repeatedly, check whether more than one instance of " +
-          "this service is running without LOCK_BACKEND=redis (see docs/operations/concurrency.md). " +
+          "funds were NOT moved. The account was used by another transaction in the " +
+          "meantime (another device or wallet signing for it); rebuild and sign again. " +
           "Safe to retry.",
         resultCodes
       );

@@ -33,7 +33,6 @@ describe("stellar.ts re-export compatibility", () => {
       "getHistory",
       "getTransactionDetail",
       "destinationRequiresMemo",
-      "sendPayment",
       "resolveSendOperation",
       "buildPayment",
       "submitSigned",
@@ -43,11 +42,8 @@ describe("stellar.ts re-export compatibility", () => {
       "parseSignedTransaction",
       "buildPathPaymentStrictSend",
       "buildPathPaymentStrictReceive",
-      "pathPaymentStrictSend",
-      "pathPaymentStrictReceive",
       "findStrictSendPaths",
       "findStrictReceivePaths",
-      "buildPartialTransaction",
       "buildFeeBump",
       "precheckSend",
       "iteratePaymentsForExport",
@@ -58,7 +54,6 @@ describe("stellar.ts re-export compatibility", () => {
       "listClaimableBalances",
       "buildClaimClaimableBalanceTransaction",
       "buildReclaimClaimableBalanceTransaction",
-      "generateKeypair",
       "recordBuilt",
     ];
     const prototype = stellar.StellarService.prototype as unknown as Record<

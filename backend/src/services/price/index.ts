@@ -21,7 +21,9 @@ export function coinGeckoIdFor(asset: PriceAsset): string | undefined {
 
 /** Wires providers in PRICE_PROVIDERS order from the environment config. */
 export function createDefaultPriceServices(): { prices: PriceService; history: PriceHistoryService } {
-  const horizon = new StellarSdk.Horizon.Server(config.HORIZON_URL);
+  const horizon = new StellarSdk.Horizon.Server(config.HORIZON_URL, {
+    allowHttp: config.HORIZON_URL.startsWith("http://"),
+  });
   const usdQuote = resolveUsdQuoteAsset();
 
   const available: Record<string, () => PriceProvider> = {

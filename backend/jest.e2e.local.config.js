@@ -16,4 +16,10 @@ module.exports = {
   testMatch: ["**/localQuickstart.test.ts"],
   testPathIgnorePatterns: ["/node_modules/"],
   testTimeout: 180_000,
+  // The suite boots the whole app (Redis-backed stores, caches, pollers)
+  // in-process; exit once the tests finish instead of waiting on every
+  // background handle, which previously ran the job into its 30-minute cap.
+  forceExit: true,
+  // Point config at the local network before src/config.ts is imported.
+  setupFiles: [...base.setupFiles, "<rootDir>/tests/e2e/localQuickstart.env.ts"],
 };

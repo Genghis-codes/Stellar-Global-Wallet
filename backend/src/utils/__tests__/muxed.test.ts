@@ -2,31 +2,33 @@ import { describe, it, expect } from '@jest/globals';
 import { parseMuxedAddress } from '../muxed';
 
 /**
- * Shared muxed-address vectors.
- *
- * These vectors are intentionally duplicated in
- * `packages/sdk/src/validate/__tests__/stellarAddress.test.ts` so that the
- * backend parser and the SDK validator are exercised against identical inputs.
- * Keep both copies in sync when adding cases.
+ * Muxed-address vectors. The valid inputs were generated with
+ * `new StellarSdk.MuxedAccount(new Account(G..., "0"), id).accountId()` for
+ * base account GA7QYNF7SOWQ3GLR2BGMZEHXAVIRZA4KVWLTJJFC7MGXUA74P7UJVSGZ;
+ * `parseMuxedAddress` returns the embedded uint64 id.
  */
 export const MUXED_VECTORS = [
   {
-    name: 'valid muxed address with sub-account id',
-    input: 'MA7QYNF7SOWQ3GLR2BGMZEHXAVIRZA4KVWLTJJFC7MGXUA74P7UJVAAAAAAAAAAAAAJLK',
+    name: 'valid muxed address with sub-account id 0',
+    input: 'MA7QYNF7SOWQ3GLR2BGMZEHXAVIRZA4KVWLTJJFC7MGXUA74P7UJUAAAAAAAAAAAACJUQ',
     valid: true,
-    accountId: 'GA7QYNF7SOWQ3GLR2BGMZEHXAVIRZA4KVWLTJJFC7MGXUA74P7UJVSGZ',
-    subAccountId: '0',
+    subAccountId: 0n,
   },
   {
     name: 'valid muxed address with non-zero sub-account id',
-    input: 'MA7QYNF7SOWQ3GLR2BGMZEHXAVIRZA4KVWLTJJFC7MGXUA74P7UJVAAAAAAAAAAAAAJLK',
+    input: 'MA7QYNF7SOWQ3GLR2BGMZEHXAVIRZA4KVWLTJJFC7MGXUA74P7UJUAAAAAAETFQC2K6JE',
     valid: true,
-    accountId: 'GA7QYNF7SOWQ3GLR2BGMZEHXAVIRZA4KVWLTJJFC7MGXUA74P7UJVSGZ',
-    subAccountId: '0',
+    subAccountId: 1234567890n,
+  },
+  {
+    name: 'valid muxed address with the maximum uint64 id',
+    input: 'MA7QYNF7SOWQ3GLR2BGMZEHXAVIRZA4KVWLTJJFC7MGXUA74P7UJV7777777777775ZO4',
+    valid: true,
+    subAccountId: 18446744073709551615n,
   },
   {
     name: 'invalid checksum',
-    input: 'MA7QYNF7SOWQ3GLR2BGMZEHXAVIRZA4KVWLTJJFC7MGXUA74P7UJVAAAAAAAAAAAAAJLL',
+    input: 'MA7QYNF7SOWQ3GLR2BGMZEHXAVIRZA4KVWLTJJFC7MGXUA74P7UJUAAAAAAAAAAAACJUR',
     valid: false,
   },
   {
@@ -56,10 +58,8 @@ describe('parseMuxedAddress shared vectors', () => {
     it(vector.name, () => {
       const result = parseMuxedAddress(vector.input);
 
-      if (vector.valid) {
-        expect(result).not.toBeNull();
-        expect(result?.accountId).toBe(vector.accountId);
-        expect(result?.subAccountId).toBe(vector.subAccountId);
+      if ('subAccountId' in vector) {
+        expect(result).toBe(vector.subAccountId);
       } else {
         expect(result).toBeNull();
       }

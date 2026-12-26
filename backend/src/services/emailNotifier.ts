@@ -344,34 +344,6 @@ export async function sendRecoveryAlertEmail(
 }
 
 /**
- * Send a large-send warning email.
- *
- * @param to          Verified destination email address
- * @param operationId Horizon operation ID for deduplication
- * @param amount      Payment amount string
- * @param asset       Asset code (e.g. "XLM")
- * @param destination Recipient Stellar address
- * @param locale      BCP-47 locale
- */
-export async function sendLargeSendEmail(
-  to: string,
-  operationId: string,
-  amount: string,
-  asset: string,
-  destination: string,
-  locale = "en"
-): Promise<void> {
-  const isNew = await markSeen(`largesend:${operationId}`);
-  if (!isNew) return;
-
-  const subject = tNotification("email.large_send.subject", locale, { amount, asset });
-  const text = tNotification("email.large_send.body", locale, { amount, asset, destination });
-
-  await getEmailProvider().send({ to, subject, text });
-  console.log(`[email-notifier] large-send alert sent to ${to}`);
-}
-
-/**
  * Claimable-balance email (#289): a balance was created for the account or
  * is about to expire. Sent only when the account has a verified email;
  * deduplicated per balance and notification kind.

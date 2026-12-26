@@ -1,6 +1,8 @@
 import { createHash } from "crypto";
 import { pool, Queryable } from "../db";
 import { AppError } from "../errors/appError";
+import { config } from "../config";
+import { assertNetwork } from "../utils/networkScope";
 
 /** Cached results are replayed for 24 hours; after that the key is free to reuse. */
 const TTL_SQL = "INTERVAL '24 hours'";
@@ -99,11 +101,11 @@ export async function claimIdempotencyKey(
     // Try to atomically insert a "pending" sentinel row.
     const insert = await pool.query(
       `INSERT INTO idempotency_keys
-         (source_public_key, idempotency_key, request_fingerprint, result_hash, result_successful, committed)
-       VALUES ($1, $2, $3, '', false, false)
+         (source_public_key, idempotency_key, request_fingerprint, result_hash, result_successful, committed, network)
+       VALUES ($1, $2, $3, '', false, false, $4)
        ON CONFLICT (source_public_key, idempotency_key) DO NOTHING
        RETURNING id`,
-      [sourcePublicKey, idempotencyKey, fingerprint]
+      [sourcePublicKey, idempotencyKey, fingerprint, config.STELLAR_NETWORK]
     );
 
     if (insert.rows.length > 0) {
@@ -113,7 +115,7 @@ export async function claimIdempotencyKey(
 
     // A row already exists. Inspect it.
     const existing = await pool.query(
-      `SELECT request_fingerprint, result_hash, result_successful, committed, created_at
+      `SELECT request_fingerprint, result_hash, result_successful, committed, created_at, network
        FROM idempotency_keys
        WHERE source_public_key = $1 AND idempotency_key = $2`,
       [sourcePublicKey, idempotencyKey]
@@ -131,7 +133,12 @@ export async function claimIdempotencyKey(
       result_successful: boolean;
       committed: boolean;
       created_at: Date;
+      network?: string;
     };
+
+    // #223 — a key recorded by a deployment on another network (shared
+    // database) must never replay that network's result here.
+    if (row.network) assertNetwork(row.network);
 
     // Expired rows are stale; delete and let the caller re-claim.
     const ageMs = Date.now() - row.created_at.getTime();

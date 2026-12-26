@@ -10,6 +10,7 @@
 
 import { createClient, RedisClientType } from "redis";
 import { getCachedSimulate, setCachedSimulate, bustContractCache } from "../../src/services/sorobanCache";
+import { config } from "../../src/config";
 
 // Suppress console output during tests
 jest.mock("console", () => ({
@@ -23,19 +24,15 @@ const TEST_REDIS_URL = process.env.CI_REDIS_URL || "redis://localhost:6379";
 describe("SorobanCache scoping", () => {
   let redis: RedisClientType;
 
-  beforeAll(() => {
+  // Connect once and never flush: this may be a developer's own Redis.
+  // Every test uses its own contract ids, so entries cannot collide.
+  beforeAll(async () => {
     redis = createClient({ url: TEST_REDIS_URL });
+    await redis.connect();
   });
 
-  beforeEach(async () => {
-    // Clean up before each test
-    await redis.flushAll().catch(() => {});
-  });
-
-  afterEach(async () => {
-    if (redis.isOpen) {
-      await redis.quit();
-    }
+  afterAll(async () => {
+    if (redis.isOpen) await redis.quit();
   });
 
   describe("cache key includes user", () => {
@@ -102,41 +99,26 @@ describe("SorobanCache scoping", () => {
   });
 
   describe("cache key includes network", () => {
-    const originalNetwork = process.env.STELLAR_NETWORK;
-
-    afterAll(() => {
-      process.env.STELLAR_NETWORK = originalNetwork;
-    });
-
+    // The network is fixed per deployment (config.STELLAR_NETWORK); entries
+    // are prefixed with it, so another network's entry is never read.
     it("separates cache entries for different networks", async () => {
-      process.env.STELLAR_NETWORK = "testnet";
-      
-      const contractId = "CNETWORKESTNET111111111111111111111111111111111111111111111";
+      const contractId = "CNETWORKSCOPE1111111111111111111111111111111111111111111111";
       const method = "test_method";
       const argsKey = "testargs";
-
       const user = "GUSERAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAB";
+      const other = config.STELLAR_NETWORK === "testnet" ? "mainnet" : "testnet";
 
-      // Write to testnet
-      await setCachedSimulate(contractId, method, argsKey, { network: "testnet", value: 1 }, user);
+      await redis.set(
+        `orbit-wal:${other}:soroban-cache:${contractId}:${method}:${argsKey}:user:${user}`,
+        JSON.stringify({ network: other }),
+        { EX: 60 }
+      );
+      expect(await getCachedSimulate(contractId, method, argsKey, user)).toBeNull();
 
-      // Read from testnet should hit
-      const testnetRead = await getCachedSimulate<{ network: string; value: number }>(contractId, method, argsKey, user);
-      expect(testnetRead).toEqual({ network: "testnet", value: 1 });
-
-      // Switch to mainnet
-      process.env.STELLAR_NETWORK = "mainnet";
-
-      // Read from mainnet should miss (different network prefix)
-      const mainnetRead = await getCachedSimulate<{ network: string; value: number }>(contractId, method, argsKey, user);
-      expect(mainnetRead).toBeNull();
-
-      // Write to mainnet
-      await setCachedSimulate(contractId, method, argsKey, { network: "mainnet", value: 2 }, user);
-
-      // Read from mainnet should hit
-      const mainnetRead2 = await getCachedSimulate<{ network: string; value: number }>(contractId, method, argsKey, user);
-      expect(mainnetRead2).toEqual({ network: "mainnet", value: 2 });
+      await setCachedSimulate(contractId, method, argsKey, { network: config.STELLAR_NETWORK }, user);
+      expect(await getCachedSimulate(contractId, method, argsKey, user)).toEqual({ network: config.STELLAR_NETWORK });
+      const keys = await redis.keys(`orbit-wal:${config.STELLAR_NETWORK}:soroban-cache:${contractId}:*`);
+      expect(keys).toHaveLength(1);
     });
   });
 

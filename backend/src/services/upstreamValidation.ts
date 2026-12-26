@@ -882,11 +882,14 @@ const SorobanDataBuilderLikeSchema = z.custom<StellarSdk.SorobanDataBuilder>(
   { message: "must be a SorobanDataBuilder instance with build()" }
 );
 
+// SDK 17 XDR structs expose fields as properties (`result`), older SDKs as
+// accessor functions (`result()`); accept either shape.
 const TransactionResultXdrLikeSchema = z.custom<StellarSdk.xdr.TransactionResult>(
   (val) =>
-    isPlainOrSdkObject(val) &&
-    typeof val.toXDR === "function" &&
-    typeof val.result === "function",
+    val instanceof StellarSdk.xdr.TransactionResult ||
+    (isPlainOrSdkObject(val) &&
+      typeof val.toXDR === "function" &&
+      (typeof val.result === "function" || isPlainOrSdkObject(val.result))),
   { message: "must be a valid xdr.TransactionResult instance" }
 );
 
